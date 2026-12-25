@@ -42,7 +42,9 @@
       recordingSeconds: 0,
       lastAiMentionedIds: [],
       activePrintPayload: null,
+      attBookSort: 'asc', // 'asc' | 'desc'
     };
+    const attBookSaveTimers = {};
 
     function $(id) {
       return document.getElementById(id);
@@ -521,6 +523,7 @@
     function renderAll() {
       renderHome();
       renderMeetings();
+      renderAttendanceBook();
       renderMembers();
       renderPlans();
       renderBudgets();
@@ -1379,6 +1382,7 @@
 
       // Reset AI audio draft UI for fresh meeting editing
       clearMeetingAudio();
+      if ($('attMemberSearch')) $('attMemberSearch').value = '';
       $('mtgAiHintInput').value = '';
       $('mtgAiSettingsBox').style.display = 'none';
       $('mtgAiTranscriptWrap').style.display = 'none';
@@ -1684,6 +1688,7 @@
 
     function renderAttendanceChecklist() {
       const sorted = sortMembers(state.members);
+      const q = ($('attMemberSearch') ? $('attMemberSearch').value : '').trim().toLowerCase();
       const grid = $('attGrid');
       if (sorted.length === 0) {
         grid.innerHTML = '<div style="grid-column:1/-1;font-size:13px;color:var(--text-muted);padding:8px;">먼저 [명단] 탭에서 회원을 등록하면 여기서 출석/결석을 체크할 수 있어요.</div>';
@@ -1698,12 +1703,26 @@
         if (st === '출석') present++;
         if (st === '결석') absent++;
       });
-      $('attSummary').textContent = '출석 ' + present + '명 / 결석 ' + absent + '명 (전체 ' + sorted.length + '명)';
+      const unchecked = sorted.length - present - absent;
+      $('attSummary').textContent =
+        '출석 ' + present + '명 · 결석 ' + absent + '명' + (unchecked > 0 ? ' · 미체크 ' + unchecked + '명' : ' (전체 완료)');
 
-      grid.innerHTML = sorted.map(function (mem) {
+      const visible = q
+        ? sorted.filter(function (mem) {
+            return (mem.name || '').toLowerCase().includes(q) || (mem.role || '').toLowerCase().includes(q);
+          })
+        : sorted;
+
+      if (visible.length === 0) {
+        grid.innerHTML = '<div style="grid-column:1/-1;font-size:13px;color:var(--text-muted);padding:8px;">검색된 회원이 없습니다.</div>';
+        return;
+      }
+
+      grid.innerHTML = visible.map(function (mem) {
         const st = state.activeAttendanceMap[mem.id] || '';
+        const itemCls = st === '출석' ? 'is-present' : st === '결석' ? 'is-absent' : '';
         return (
-          '<div class="att-item">' +
+          '<div class="att-item ' + itemCls + '" data-att-row="' + esc(mem.id) + '">' +
             '<span class="att-name">' + esc(mem.name) + (isExecutive(mem.role) ? ' <span style="font-size:11px;color:var(--gold);">(' + esc(mem.role) + ')</span>' : '') + '</span>' +
             '<div class="att-toggle">' +
               '<button type="button" class="att-btn present ' + (st === '출석' ? 'active' : '') + '" data-att-member="' + esc(mem.id) + '" data-att-status="출석">출석</button>' +
@@ -1712,6 +1731,261 @@
           '</div>'
         );
       }).join('');
+    }
+
+    /* ==================== Full Attendance Book (Two-way Synced) ==================== */
+    function getSortedMeetingsForBook() {
+      return state.meetings.slice().sort(function (a, b) {
+        const cmp = (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
+        return state.attBookSort === 'desc' ? -cmp : cmp;
+      });
+    }
+
+    function buildAttendanceLookup() {
+      const map = {}; // meetingId -> { memberId: status }
+      state.attendance.forEach(function (a) {
+        if (!a || !a.meetingId || !a.memberId) return;
+        if (!map[a.meetingId]) map[a.meetingId] = {};
+        map[a.meetingId][a.memberId] = a.status;
+      });
+      return map;
+    }
+
+    function formatShortDate(dateStr) {
+      if (!dateStr) return '-';
+      const parts = dateStr.split('-');
+      if (parts.length !== 3) return dateStr;
+      return Number(parts[1]) + '/' + Number(parts[2]);
+    }
+
+    function renderAttendanceBook() {
+      const wrap = $('attBookScroll');
+      if (!wrap) return;
+
+      $('attSortAscBtn').classList.toggle('active', state.attBookSort === 'asc');
+      $('attSortDescBtn').classList.toggle('active', state.attBookSort === 'desc');
+
+      const allMembers = sortMembers(state.members);
+      const allMeetingsChrono = state.meetings.slice().sort(function (a, b) {
+        return (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
+      });
+      const meetings = getSortedMeetingsForBook();
+      const lookup = buildAttendanceLookup();
+
+      // Summary stats (always across all members & meetings)
+      $('attStatMeetings').textContent = allMeetingsChrono.length;
+      if (allMeetingsChrono.length > 0 && allMembers.length > 0) {
+        let totalPresentAll = 0;
+        allMeetingsChrono.forEach(function (mtg) {
+          const mMap = lookup[mtg.id] || {};
+          allMembers.forEach(function (mem) {
+            if (mMap[mem.id] === '출석') totalPresentAll++;
+          });
+        });
+        const avgRate = Math.round((totalPresentAll / (allMeetingsChrono.length * allMembers.length)) * 100);
+        $('attStatRate').textContent = avgRate;
+
+        const latestMtg = allMeetingsChrono[allMeetingsChrono.length - 1];
+        const lMap = lookup[latestMtg.id] || {};
+        let latestPresent = 0;
+        allMembers.forEach(function (mem) {
+          if (lMap[mem.id] === '출석') latestPresent++;
+        });
+        $('attStatLatest').textContent = latestPresent;
+      } else {
+        $('attStatRate').textContent = '0';
+        $('attStatLatest').textContent = '0';
+      }
+
+      if (allMembers.length === 0) {
+        wrap.innerHTML = '<div class="empty-state" style="border:none;border-radius:0;"><div class="emoji">✦</div>먼저 <b>[명단]</b> 탭에서 회원을 등록해 주세요.</div>';
+        return;
+      }
+      if (meetings.length === 0) {
+        wrap.innerHTML = '<div class="empty-state" style="border:none;border-radius:0;"><div class="emoji">✦</div>아직 등록된 회의가 없습니다.<br/><b>[회의록]</b> 탭에서 회의를 추가하면 출석부가 자동으로 만들어집니다.</div>';
+        return;
+      }
+
+      const q = ($('attBookSearch').value || '').trim().toLowerCase();
+      const roleFilter = $('attBookRoleFilter').value;
+      const filteredMembers = allMembers.filter(function (m) {
+        if (roleFilter === 'EXEC' && !isExecutive(m.role)) return false;
+        if (roleFilter === '일반회원' && m.role !== '일반회원') return false;
+        if (!q) return true;
+        return (m.name || '').toLowerCase().includes(q) || (m.role || '').toLowerCase().includes(q);
+      });
+
+      if (filteredMembers.length === 0) {
+        wrap.innerHTML = '<div class="empty-state" style="border:none;border-radius:0;"><div class="emoji">✦</div>검색된 회원이 없습니다.</div>';
+        return;
+      }
+
+      const headCols = meetings.map(function (mtg) {
+        return (
+          '<th class="att-mtg-head" data-open-meeting="' + esc(mtg.id) + '" title="' + esc(formatDateKr(mtg.date) + ' · ' + (mtg.title || '') + ' (클릭하면 회의록 열기)') + '">' +
+            '<span class="att-mtg-date">' + esc(formatShortDate(mtg.date)) + '</span>' +
+            '<span class="att-mtg-title">' + esc(mtg.title || '회의') + '</span>' +
+          '</th>'
+        );
+      }).join('');
+
+      const sumCols = meetings.map(function (mtg) {
+        const mMap = lookup[mtg.id] || {};
+        let cnt = 0;
+        filteredMembers.forEach(function (mem) {
+          if (mMap[mem.id] === '출석') cnt++;
+        });
+        return '<td>' + cnt + '/' + filteredMembers.length + '</td>';
+      }).join('');
+
+      const bodyRows = filteredMembers.map(function (mem) {
+        let memPresent = 0;
+        const cells = meetings.map(function (mtg) {
+          const st = (lookup[mtg.id] && lookup[mtg.id][mem.id]) || '';
+          if (st === '출석') memPresent++;
+          const cls = st === '출석' ? 'present' : st === '결석' ? 'absent' : '';
+          const glyph = st === '출석' ? '○' : st === '결석' ? '✕' : '·';
+          return (
+            '<td>' +
+              '<button type="button" class="att-cell-btn ' + cls + '" ' +
+                'data-book-meeting="' + esc(mtg.id) + '" data-book-member="' + esc(mem.id) + '" ' +
+                'title="' + esc(mem.name + ' · ' + formatDateKr(mtg.date) + ' (' + (st || '미체크') + ')') + '">' +
+                glyph +
+              '</button>' +
+            '</td>'
+          );
+        }).join('');
+        const rate = Math.round((memPresent / meetings.length) * 100);
+        return (
+          '<tr>' +
+            '<td class="att-col-name">' +
+              '<strong>' + esc(mem.name) + '</strong>' +
+              (isExecutive(mem.role) ? '<span class="att-role-tag">' + esc(mem.role) + '</span>' : '') +
+            '</td>' +
+            cells +
+            '<td class="att-col-rate">' + rate + '%<span class="att-rate-sub">' + memPresent + '/' + meetings.length + '회</span></td>' +
+          '</tr>'
+        );
+      }).join('');
+
+      wrap.innerHTML =
+        '<table class="att-matrix">' +
+          '<thead><tr>' +
+            '<th class="att-col-name">이름 (' + filteredMembers.length + '명)</th>' +
+            headCols +
+            '<th class="att-col-rate">출석률</th>' +
+          '</tr></thead>' +
+          '<tbody>' +
+            '<tr class="att-sum-row">' +
+              '<td class="att-col-name">출석 합계</td>' +
+              sumCols +
+              '<td class="att-col-rate">' + esc($('attStatRate').textContent) + '%</td>' +
+            '</tr>' +
+            bodyRows +
+          '</tbody>' +
+        '</table>';
+    }
+
+    function handleToggleBookCell(meetingId, memberId) {
+      if (!meetingId || !memberId) return;
+      const idx = state.attendance.findIndex(function (a) {
+        return a.meetingId === meetingId && a.memberId === memberId;
+      });
+      const current = idx >= 0 ? state.attendance[idx].status : '';
+      // 미체크 -> 출석 -> 결석 -> 미체크 순환
+      const next = current === '' ? '출석' : current === '출석' ? '결석' : '';
+
+      if (next === '') {
+        if (idx >= 0) state.attendance.splice(idx, 1);
+      } else if (idx >= 0) {
+        state.attendance[idx].status = next;
+      } else {
+        state.attendance.push({ meetingId: meetingId, memberId: memberId, status: next });
+      }
+
+      // 즉시 UI 반영 (회의록 카드 배지 + 출석부 + 홈 요약 동시 연동!)
+      renderAttendanceBook();
+      renderMeetings();
+      renderHome();
+
+      const statusEl = $('attSyncStatus');
+      if (statusEl) {
+        statusEl.textContent = '저장 중...';
+        statusEl.classList.add('saving');
+      }
+
+      // 같은 회의 칸을 연달아 눌러도 한 번의 요청으로 깔끔하게 저장
+      if (attBookSaveTimers[meetingId]) clearTimeout(attBookSaveTimers[meetingId]);
+      attBookSaveTimers[meetingId] = setTimeout(async function () {
+        delete attBookSaveTimers[meetingId];
+        const listForMeeting = state.attendance
+          .filter(function (a) { return a.meetingId === meetingId && (a.status === '출석' || a.status === '결석'); })
+          .map(function (a) { return { memberId: a.memberId, status: a.status }; });
+        try {
+          const res = await gasCall('saveAttendance', meetingId, listForMeeting);
+          if (res && Array.isArray(res.attendance)) {
+            state.attendance = state.attendance.filter(function (a) { return a.meetingId !== meetingId; }).concat(res.attendance);
+          }
+          if ($('attSyncStatus')) {
+            $('attSyncStatus').textContent = '✓ 회의록과 연동 저장됨';
+            $('attSyncStatus').classList.remove('saving');
+          }
+        } catch (err) {
+          if ($('attSyncStatus')) {
+            $('attSyncStatus').textContent = '⚠ 저장 오류';
+            $('attSyncStatus').classList.remove('saving');
+          }
+          showToast('출석 저장 오류: ' + err.message);
+        }
+      }, 450);
+    }
+
+    function openAttendanceBookPrint() {
+      const members = sortMembers(state.members);
+      const meetings = state.meetings.slice().sort(function (a, b) {
+        return (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
+      });
+      if (members.length === 0 || meetings.length === 0) {
+        showToast('출력할 출석 데이터가 없습니다.');
+        return;
+      }
+      const lookup = buildAttendanceLookup();
+      const header = ['이름', '직책'].concat(meetings.map(function (m) { return formatShortDate(m.date); })).concat(['출석률']);
+      const rows = members.map(function (mem) {
+        let p = 0;
+        const marks = meetings.map(function (mtg) {
+          const st = (lookup[mtg.id] && lookup[mtg.id][mem.id]) || '';
+          if (st === '출석') { p++; return '○'; }
+          if (st === '결석') return '✕';
+          return '-';
+        });
+        const rate = Math.round((p / meetings.length) * 100) + '%';
+        return [mem.name || '', mem.role || '일반회원'].concat(marks).concat([rate + ' (' + p + '/' + meetings.length + ')']);
+      });
+
+      state.activePrintPayload = {
+        fileName: '한나여전도회_2027_전체출석부_' + todayStr(),
+        title: '2027년 신창제일교회 한나여전도회 전체 출석부',
+        subtitle: '재적 ' + members.length + '명 · 총 회의 ' + meetings.length + '회 (○ 출석 / ✕ 결석 / - 미체크)',
+        tableHeader: header,
+        rows: rows,
+        photoFileIds: [],
+      };
+
+      const thHtml = header.map(function (h) { return '<th style="width:auto;text-align:center;">' + esc(h) + '</th>'; }).join('');
+      const tbHtml = rows.map(function (r) {
+        return '<tr>' + r.map(function (cell, idx) {
+          const cls = cell === '○' ? 'print-att-present' : cell === '✕' ? 'print-att-absent' : '';
+          return '<td style="text-align:' + (idx < 2 ? 'left' : 'center') + ';" class="' + cls + '">' + esc(cell) + '</td>';
+        }).join('') + '</tr>';
+      }).join('');
+
+      $('printModalTitle').textContent = '전체 출석부 인쇄 / PDF 미리보기';
+      $('printDoc').innerHTML =
+        '<h1 class="serif">2027년 신창제일교회 한나여전도회 전체 출석부</h1>' +
+        '<div class="print-sub">재적 ' + members.length + '명 · 총 회의 ' + meetings.length + '회 (○ 출석 / ✕ 결석 / - 미체크)</div>' +
+        '<table class="print-table" style="font-size:11.5px;"><thead><tr>' + thHtml + '</tr></thead><tbody>' + tbHtml + '</tbody></table>';
+      openModal('printModal');
     }
 
     function getDraftMeetingObject() {
@@ -2428,11 +2702,24 @@
           openLightbox(previewTile.dataset.previewPhoto);
           return;
         }
+        const bookCell = ev.target.closest('[data-book-meeting]');
+        if (bookCell) {
+          handleToggleBookCell(bookCell.dataset.bookMeeting, bookCell.dataset.bookMember);
+          return;
+        }
         const attBtn = ev.target.closest('[data-att-member]');
         if (attBtn) {
           const mid = attBtn.dataset.attMember;
           const st = attBtn.dataset.attStatus;
           state.activeAttendanceMap[mid] = state.activeAttendanceMap[mid] === st ? '' : st;
+          if (!state.activeAttendanceMap[mid]) delete state.activeAttendanceMap[mid];
+          renderAttendanceChecklist();
+          return;
+        }
+        const attRow = ev.target.closest('[data-att-row]');
+        if (attRow) {
+          const mid = attRow.dataset.attRow;
+          state.activeAttendanceMap[mid] = state.activeAttendanceMap[mid] === '출석' ? '' : '출석';
           if (!state.activeAttendanceMap[mid]) delete state.activeAttendanceMap[mid];
           renderAttendanceChecklist();
           return;
@@ -2486,6 +2773,18 @@
         state.members.forEach(function (m) { state.activeAttendanceMap[m.id] = '결석'; });
         renderAttendanceChecklist();
       });
+      $('attClearAllBtn').addEventListener('click', function () {
+        state.activeAttendanceMap = {};
+        renderAttendanceChecklist();
+      });
+      $('attMemberSearch').addEventListener('input', renderAttendanceChecklist);
+
+      // Attendance book controls
+      $('attSortAscBtn').addEventListener('click', function () { state.attBookSort = 'asc'; renderAttendanceBook(); });
+      $('attSortDescBtn').addEventListener('click', function () { state.attBookSort = 'desc'; renderAttendanceBook(); });
+      $('attBookSearch').addEventListener('input', renderAttendanceBook);
+      $('attBookRoleFilter').addEventListener('change', renderAttendanceBook);
+      $('printAttBookBtn').addEventListener('click', openAttendanceBookPrint);
       $('copyMeetingBtn').addEventListener('click', function () {
         const draft = getDraftMeetingObject();
         copyTextSafe(buildMeetingShareText(draft, draft._attList));

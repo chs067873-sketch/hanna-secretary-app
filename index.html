@@ -146,7 +146,11 @@
       </button>
       <button class="nav-tab" data-tab="meetings" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
-        <span>회의록·출석</span>
+        <span>회의록</span>
+      </button>
+      <button class="nav-tab" data-tab="attendance" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>
+        <span>출석부</span>
       </button>
       <button class="nav-tab" data-tab="members" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5"/><path d="M16 7.5a3 3 0 0 1 0 5.8M18.5 13.8c1.9.7 3 2.3 3 4.2"/></svg>
@@ -230,6 +234,58 @@
       </div>
 
       <div id="meetingsList" class="item-list"></div>
+    </section>
+
+    <!-- ATTENDANCE BOOK VIEW (Two-way synced with Meetings) -->
+    <section id="view-attendance" class="view-section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title serif"><span class="star-dot">✦</span> 전체 출석부</h2>
+          <p class="section-sub">회의록의 참석자 체크와 실시간 양방향 연동됩니다. 칸을 눌러 바로 수정하세요.</p>
+        </div>
+        <div class="head-actions">
+          <div class="segmented" role="tablist">
+            <button id="attSortAscBtn" class="seg-btn active" type="button">날짜순</button>
+            <button id="attSortDescBtn" class="seg-btn" type="button">최신순</button>
+          </div>
+          <button class="btn btn-gold" type="button" id="printAttBookBtn">인쇄·PDF</button>
+        </div>
+      </div>
+
+      <div class="stats-grid att-book-stats">
+        <div class="stat-card berry">
+          <div class="stat-label">전체 회의</div>
+          <div class="stat-value"><span id="attStatMeetings">0</span><span class="stat-unit">회</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">평균 출석률</div>
+          <div class="stat-value"><span id="attStatRate">0</span><span class="stat-unit">%</span></div>
+        </div>
+        <div class="stat-card gold">
+          <div class="stat-label">최근 회의 출석</div>
+          <div class="stat-value"><span id="attStatLatest">0</span><span class="stat-unit">명</span></div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input id="attBookSearch" class="search-input" type="search" placeholder="회원 이름 검색..." />
+        <select id="attBookRoleFilter" class="select-input" style="width:auto;min-width:120px;">
+          <option value="ALL">전체 직책</option>
+          <option value="EXEC">임원만</option>
+          <option value="일반회원">일반회원</option>
+        </select>
+      </div>
+
+      <div class="att-legend-bar">
+        <span class="att-legend-item"><span class="att-badge-dot present">○</span> 출석</span>
+        <span class="att-legend-item"><span class="att-badge-dot absent">✕</span> 결석</span>
+        <span class="att-legend-item"><span class="att-badge-dot none">·</span> 미체크</span>
+        <span id="attSyncStatus" class="att-sync-status">✓ 회의록과 연동됨</span>
+      </div>
+
+      <div id="attBookWrap" class="card" style="padding:0;overflow:hidden;">
+        <div id="attBookScroll" class="att-book-scroll"></div>
+      </div>
     </section>
 
     <!-- MEMBERS VIEW -->
@@ -353,17 +409,21 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
       <span>회의록</span>
     </button>
+    <button class="mobile-nav-btn" data-tab="attendance" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>
+      <span>출석부</span>
+    </button>
     <button class="mobile-nav-btn" data-tab="members" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5"/><path d="M16 7.5a3 3 0 0 1 0 5.8M18.5 13.8c1.9.7 3 2.3 3 4.2"/></svg>
       <span>명단</span>
     </button>
     <button class="mobile-nav-btn" data-tab="plans" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h3M13 14h3M8 18h3"/></svg>
-      <span>사업계획</span>
+      <span>계획</span>
     </button>
     <button class="mobile-nav-btn" data-tab="budgets" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6h16a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1z"/><path d="M3 10h18M15 14h2"/></svg>
-      <span>예산기록</span>
+      <span>예산</span>
     </button>
   </nav>
 
@@ -567,15 +627,17 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label">출석체크 (출석 / 결석)</label>
+          <label class="form-label">참석자 명단 체크 <span style="font-size:11.5px;font-weight:500;color:var(--text-muted);">(전체 출석부와 자동 연동)</span></label>
           <div class="att-box">
             <div class="att-toolbar">
               <div id="attSummary" class="att-summary">출석 0 / 결석 0</div>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;gap:5px;flex-wrap:wrap;">
                 <button class="btn btn-outline btn-sm" type="button" id="attAllPresentBtn">전체 출석</button>
                 <button class="btn btn-outline btn-sm" type="button" id="attAllAbsentBtn">전체 결석</button>
+                <button class="btn btn-outline btn-sm" type="button" id="attClearAllBtn">초기화</button>
               </div>
             </div>
+            <input id="attMemberSearch" class="text-input" type="search" style="height:36px;margin-bottom:8px;font-size:13px;" placeholder="이름으로 빠르게 찾기... (항목을 눌러 바로 출석 체크)" />
             <div id="attGrid" class="att-grid"></div>
           </div>
         </div>

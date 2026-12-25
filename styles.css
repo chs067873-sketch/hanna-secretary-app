@@ -1307,6 +1307,203 @@
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 7px 10px;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .att-item.is-present {
+    border-color: rgba(30, 67, 49, 0.35);
+    background: #F4F9F5;
+  }
+  .att-item.is-absent {
+    border-color: rgba(140, 47, 57, 0.30);
+    background: #FCF4F5;
+  }
+
+  /* Full Attendance Book Matrix */
+  .att-book-stats {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .att-legend-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--text-sub);
+    margin-bottom: 10px;
+    padding: 0 2px;
+  }
+  .att-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+  }
+  .att-badge-dot {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .att-badge-dot.present { background: var(--pine-soft); color: var(--pine); }
+  .att-badge-dot.absent { background: var(--berry-soft); color: var(--berry); }
+  .att-badge-dot.none { background: #F1ECE3; color: var(--text-muted); }
+  .att-sync-status {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--pine);
+  }
+  .att-sync-status.saving { color: var(--gold); }
+  .att-book-scroll {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .att-matrix {
+    width: 100%;
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+  }
+  .att-matrix th, .att-matrix td {
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid #EFE8DC;
+    padding: 8px 6px;
+    text-align: center;
+    white-space: nowrap;
+    background: var(--surface);
+  }
+  .att-matrix thead th {
+    background: var(--bg-warm);
+    color: var(--pine-deep);
+    font-weight: 700;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    font-size: 12px;
+    padding: 10px 8px;
+  }
+  .att-matrix th.att-col-name,
+  .att-matrix td.att-col-name {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    text-align: left;
+    min-width: 112px;
+    max-width: 140px;
+    padding-left: 12px;
+    padding-right: 10px;
+    border-right: 2px solid var(--border-strong);
+    box-shadow: 2px 0 6px rgba(30, 67, 49, 0.05);
+  }
+  .att-matrix thead th.att-col-name {
+    z-index: 4;
+    background: var(--bg-warm);
+  }
+  .att-matrix tr.att-sum-row td {
+    background: #FAF6EE;
+    font-weight: 700;
+    color: var(--pine-deep);
+    font-size: 12px;
+  }
+  .att-matrix th.att-mtg-head {
+    cursor: pointer;
+    min-width: 66px;
+    transition: background 0.14s ease;
+  }
+  .att-matrix th.att-mtg-head:hover {
+    background: var(--pine-soft);
+  }
+  .att-mtg-date {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--pine-deep);
+  }
+  .att-mtg-title {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-sub);
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin: 1px auto 0;
+  }
+  .att-cell-btn {
+    width: 34px;
+    height: 32px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: #F5F1EA;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-grid;
+    place-items: center;
+    transition: transform 0.1s ease, background 0.14s ease;
+  }
+  .att-cell-btn:active { transform: scale(0.92); }
+  .att-cell-btn.present {
+    background: var(--pine-soft);
+    color: var(--pine);
+    border-color: rgba(30, 67, 49, 0.25);
+  }
+  .att-cell-btn.absent {
+    background: var(--berry-soft);
+    color: var(--berry);
+    border-color: rgba(140, 47, 57, 0.22);
+  }
+  .att-col-rate {
+    min-width: 76px;
+    font-weight: 700;
+    color: var(--pine-deep);
+    background: #FCF9F4 !important;
+  }
+  .att-rate-sub {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+  .att-role-tag {
+    font-size: 10.5px;
+    color: var(--gold);
+    font-weight: 600;
+    margin-left: 3px;
+  }
+  @media (max-width: 768px) {
+    .att-book-stats {
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+    .att-book-stats .stat-card {
+      padding: 10px 9px;
+      text-align: center;
+    }
+    .att-book-stats .stat-value {
+      font-size: 20px;
+    }
+    .att-matrix th.att-col-name,
+    .att-matrix td.att-col-name {
+      min-width: 92px;
+      padding-left: 10px;
+    }
+    .mobile-nav-btn {
+      font-size: 10px;
+      padding: 4px 2px;
+    }
+    .mobile-nav-btn svg {
+      width: 19px;
+      height: 19px;
+    }
   }
   .att-name {
     font-size: 13.5px;
