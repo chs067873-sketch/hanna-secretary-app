@@ -2105,6 +2105,233 @@
     .stat-value { font-size: 21px; }
   }
 
+  /* Mother-in-law Friendly Upgrades: Font Scaling, Seasonal Themes, Keypad, Success Check, Undo */
+  html[data-font="large"] { font-size: 18px; }
+  html[data-font="xlarge"] { font-size: 20px; }
+  html[data-font="large"] .hero-title { font-size: 21px; }
+  html[data-font="xlarge"] .hero-title { font-size: 22px; }
+  html[data-font="large"] .btn, html[data-font="large"] .text-input, html[data-font="large"] .select-input { font-size: 15px; }
+  html[data-font="xlarge"] .btn, html[data-font="xlarge"] .text-input, html[data-font="xlarge"] .select-input { font-size: 16.5px; }
+  html[data-font="large"] .record-desc, html[data-font="large"] .member-detail { font-size: 14.5px; }
+  html[data-font="xlarge"] .record-desc, html[data-font="xlarge"] .member-detail { font-size: 16px; }
+
+  /* Seasonal Themes (default is Christmas) */
+  body[data-theme="newyear"] {
+    --pine: #1E3A5F;
+    --pine-deep: #142843;
+    --pine-soft: #E9EFF7;
+    --berry: #B84A39;
+    --berry-soft: #FAEBE8;
+    --gold: #C2913B;
+    --gold-soft: #FBF0D9;
+    --bg: #FBF8F3;
+  }
+  body[data-theme="newyear"] .hero-header {
+    background: linear-gradient(140deg, #142843 0%, #1E3A5F 55%, #7C4433 120%);
+  }
+  body[data-theme="spring"] {
+    --pine: #2D6A4F;
+    --pine-deep: #1F4D39;
+    --pine-soft: #E8F4ED;
+    --berry: #B55469;
+    --berry-soft: #FBECEF;
+    --gold: #B08D57;
+    --gold-soft: #F8F0E0;
+    --bg: #F8FBF6;
+  }
+  body[data-theme="spring"] .hero-header {
+    background: linear-gradient(140deg, #1F4D39 0%, #2D6A4F 58%, #528C70 100%);
+  }
+  body[data-theme="classic"] {
+    --pine: #2F3E56;
+    --pine-deep: #1E293B;
+    --pine-soft: #EDF1F6;
+    --berry: #8B3A42;
+    --berry-soft: #F7EAEB;
+    --gold: #9E8251;
+    --gold-soft: #F4EFE5;
+    --bg: #F8F8F6;
+  }
+  body[data-theme="classic"] .hero-header {
+    background: linear-gradient(140deg, #1E293B 0%, #2F3E56 60%, #445673 100%);
+  }
+  body:not([data-theme="christmas"]) .hero-garland {
+    opacity: 0.25;
+  }
+
+  /* Numeric Keypad for Login */
+  .auth-pass-input {
+    text-align: center;
+    font-size: 20px;
+    letter-spacing: 0.22em;
+    height: 48px;
+  }
+  .auth-keypad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .kp-btn {
+    height: 52px;
+    border-radius: 14px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--pine-deep);
+    font-family: inherit;
+    font-size: 22px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 2px 5px rgba(30, 67, 49, 0.06);
+    transition: transform 0.08s ease, background 0.12s ease;
+  }
+  .kp-btn:active {
+    transform: scale(0.95);
+    background: var(--pine-soft);
+  }
+  .kp-btn.kp-sub {
+    font-size: 14px;
+    color: var(--text-sub);
+    background: var(--bg-warm);
+  }
+
+  /* Big 3-Step Voice Minutes Buttons */
+  .ai-step-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .ai-big-btn {
+    height: 46px !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+  }
+
+  /* Member Card Action Pair (Call + SMS) */
+  .member-actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .call-chip.sms-chip {
+    background: var(--gold-soft);
+    color: #7B5B1E;
+  }
+  .call-chip.sms-chip:hover {
+    background: #EFE0BE;
+  }
+
+  /* Settings Modal */
+  .theme-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .theme-chip {
+    height: 42px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .theme-chip.active {
+    border-color: var(--pine);
+    background: var(--pine-soft);
+    color: var(--pine-deep);
+    box-shadow: 0 0 0 2px rgba(30, 67, 49, 0.15);
+  }
+  .settings-box {
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--text-sub);
+  }
+  .settings-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 14px 0;
+  }
+  .annual-book-card {
+    background: linear-gradient(135deg, #FFFDF9 0%, var(--gold-soft) 100%);
+    border-color: rgba(184, 146, 74, 0.42);
+  }
+
+  /* Big Center Success Check Overlay */
+  .success-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 135;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+  }
+  .success-overlay.show {
+    opacity: 1;
+  }
+  .success-card {
+    background: rgba(21, 49, 36, 0.94);
+    color: #FFFFFF;
+    border: 2px solid var(--gold-bright);
+    border-radius: 22px;
+    padding: 24px 30px;
+    text-align: center;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+    transform: scale(0.92);
+    transition: transform 0.18s ease;
+    max-width: 82vw;
+  }
+  .success-overlay.show .success-card {
+    transform: scale(1);
+  }
+  .success-circle {
+    width: 56px;
+    height: 56px;
+    border-radius: 999px;
+    background: var(--gold-bright);
+    color: var(--pine-deep);
+    font-size: 30px;
+    font-weight: 900;
+    display: grid;
+    place-items: center;
+    margin: 0 auto 10px;
+  }
+  .success-text {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  /* Undo Banner after delete */
+  .undo-bar {
+    position: fixed;
+    left: 50%;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 125;
+    background: var(--pine-deep);
+    color: #FFFFFF;
+    border: 1px solid rgba(212, 175, 98, 0.55);
+    border-radius: 14px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-shadow: var(--shadow-lg);
+    font-size: 13.5px;
+    font-weight: 600;
+    max-width: calc(100vw - 24px);
+  }
+
   /* Print Styles (fixes mobile clipping & hidden meetingModal overlap) */
   @page {
     size: A4;
@@ -2121,6 +2348,8 @@
     .mobile-nav,
     .snow-layer,
     .toast,
+    .success-overlay,
+    .undo-bar,
     .loading-overlay,
     .lightbox,
     #authOverlay,

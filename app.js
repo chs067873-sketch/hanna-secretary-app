@@ -43,8 +43,15 @@
       lastAiMentionedIds: [],
       activePrintPayload: null,
       attBookSort: 'asc', // 'asc' | 'desc'
+      lastDeleted: null, // { type: 'member'|'meeting'|'plan'|'budget', label, data, attendance }
+      kakaoPasteMode: 'attendance', // 'attendance' | 'members'
     };
     const attBookSaveTimers = {};
+    const PREF_KEYS = {
+      FONT: 'hanna_2027_font_size',
+      THEME: 'hanna_2027_theme',
+      MEETING_DRAFT: 'hanna_2027_meeting_draft',
+    };
 
     function $(id) {
       return document.getElementById(id);
@@ -405,6 +412,345 @@
       }, 2400);
     }
 
+    function showSuccessCheck(msg) {
+      const overlay = $('successOverlay');
+      if (!overlay) {
+        showToast(msg);
+        return;
+      }
+      $('successOverlayText').textContent = msg || '저장되었습니다!';
+      overlay.classList.add('show');
+      clearTimeout(showSuccessCheck._t);
+      showSuccessCheck._t = setTimeout(function () {
+        overlay.classList.remove('show');
+      }, 1350);
+    }
+
+    /* ==================== Preferences: Font Size & Seasonal Theme ==================== */
+    const THEME_EYEBROWS = {
+      christmas: '🎄 2027 · Merry Christmas & Grace',
+      newyear: '🌅 2027 · 복된 새해 · 은혜의 한 해',
+      spring: '🌿 2027 · 따뜻한 봄날의 한나여전도회',
+      classic: '✦ 2027 · 신창제일교회 한나여전도회',
+    };
+    const FONT_LABELS = { normal: '보통', large: '크게', xlarge: '왕크게' };
+
+    function applyFontSize(size) {
+      const val = size === 'large' || size === 'xlarge' ? size : 'normal';
+      document.documentElement.setAttribute('data-font', val);
+      try { localStorage.setItem(PREF_KEYS.FONT, val); } catch (e) {}
+      if ($('fontSizeLabel')) $('fontSizeLabel').textContent = FONT_LABELS[val];
+      document.querySelectorAll('.font-opt').forEach(function (btn) {
+        btn.classList.toggle('active', btn.dataset.font === val);
+      });
+    }
+
+    function applyTheme(theme) {
+      const val = THEME_EYEBROWS[theme] ? theme : 'christmas';
+      document.body.setAttribute('data-theme', val);
+      try { localStorage.setItem(PREF_KEYS.THEME, val); } catch (e) {}
+      if ($('heroEyebrow')) $('heroEyebrow').textContent = THEME_EYEBROWS[val];
+      document.querySelectorAll('.theme-chip').forEach(function (btn) {
+        btn.classList.toggle('active', btn.dataset.theme === val);
+      });
+    }
+
+    function initPreferences() {
+      let savedFont = 'normal';
+      let savedTheme = 'christmas';
+      try {
+        savedFont = localStorage.getItem(PREF_KEYS.FONT) || 'normal';
+        savedTheme = localStorage.getItem(PREF_KEYS.THEME) || 'christmas';
+      } catch (e) {}
+      applyFontSize(savedFont);
+      applyTheme(savedTheme);
+    }
+
+    /* ==================== Undo Delete Safety Net ==================== */
+    function recordDeletedItem(item) {
+      state.lastDeleted = item;
+      const bar = $('undoBar');
+      if (bar) {
+        $('undoBarText').textContent = '"' + (item.label || '항목') + '" 삭제됨';
+        bar.style.display = 'flex';
+        clearTimeout(recordDeletedItem._t);
+        recordDeletedItem._t = setTimeout(function () {
+          bar.style.display = 'none';
+        }, 9000);
+      }
+      renderUndoTrashBox();
+    }
+
+    function renderUndoTrashBox() {
+      const box = $('undoTrashBox');
+      if (!box) return;
+      if (!state.lastDeleted) {
+        box.innerHTML = '삭제된 항목이 없습니다.';
+        return;
+      }
+      const d = state.lastDeleted;
+      const typeLabel = { member: '회원', meeting: '회의록', plan: '사업계획', budget: '예산기록' }[d.type] || '항목';
+      box.innerHTML =
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+          '<span><b>[' + typeLabel + ']</b> ' + esc(d.label || '') + '</span>' +
+          '<button type="button" class="btn btn-gold btn-sm" id="settingsUndoRestoreBtn">되돌리기</button>' +
+        '</div>';
+      const btn = $('settingsUndoRestoreBtn');
+      if (btn) btn.addEventListener('click', handleUndoDelete);
+    }
+
+    async function handleUndoDelete() {
+      const d = state.lastDeleted;
+      if (!d) return;
+      setLoading(true, '방금 삭제한 항목을 되돌리고 있습니다...');
+      try {
+        if (d.type === 'member') {
+          const saved = await gasCall('saveMember', d.data);
+          state.members.push(saved);
+        } else if (d.type === 'meeting') {
+          const res = await gasCall('saveMeeting', d.data, d.attendance || []);
+          if (res && res.meeting) state.meetings.push(res.meeting);
+          if (res && Array.isArray(res.attendance)) state.attendance = state.attendance.concat(res.attendance);
+          state.meetings.sort(function (a, b) {
+            return (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+          });
+        } else if (d.type === 'plan') {
+          const saved = await gasCall('savePlan', d.data);
+          state.plans.push(saved);
+          state.plans.sort(function (a, b) {
+            const ymCmp = (a.yearMonth || '').localeCompare(b.yearMonth || '');
+            if (ymCmp !== 0) return ymCmp;
+            return (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99');
+          });
+        } else if (d.type === 'budget') {
+          const saved = await gasCall('saveBudget', d.data);
+          state.budgets.push(saved);
+          state.budgets.sort(function (a, b) {
+            return (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+          });
+        }
+        state.lastDeleted = null;
+        if ($('undoBar')) $('undoBar').style.display = 'none';
+        renderUndoTrashBox();
+        renderAll();
+        showSuccessCheck('되돌렸습니다!');
+      } catch (err) {
+        showToast('되돌리기 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    /* ==================== Meeting Draft Autosave ==================== */
+    function saveMeetingDraftLocal() {
+      if ($('mtgId').value) return; // 새 회의록 작성 중일 때만 임시저장
+      const draft = {
+        date: $('mtgDate').value,
+        title: $('mtgTitle').value,
+        agenda: $('mtgAgenda').value,
+        content: $('mtgContent').value,
+        decisions: $('mtgDecisions').value,
+        attendanceMap: state.activeAttendanceMap,
+        savedAt: new Date().getTime(),
+      };
+      const hasContent = Boolean(draft.title || draft.agenda || draft.content || draft.decisions || Object.keys(draft.attendanceMap || {}).length);
+      try {
+        if (hasContent) localStorage.setItem(PREF_KEYS.MEETING_DRAFT, JSON.stringify(draft));
+        else localStorage.removeItem(PREF_KEYS.MEETING_DRAFT);
+      } catch (e) {}
+    }
+
+    function clearMeetingDraftLocal() {
+      try { localStorage.removeItem(PREF_KEYS.MEETING_DRAFT); } catch (e) {}
+    }
+
+    function readMeetingDraftLocal() {
+      try {
+        const raw = localStorage.getItem(PREF_KEYS.MEETING_DRAFT);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        return parsed;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    /* ==================== 2027 Annual Record Booklet PDF ==================== */
+    function openAnnualReportPreview() {
+      const members = sortMembers(state.members);
+      const meetings = state.meetings.slice().sort(function (a, b) {
+        return (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
+      });
+      const plans = state.plans.slice();
+      const lookup = buildAttendanceLookup();
+
+      let totalPresent = 0;
+      meetings.forEach(function (mtg) {
+        const mMap = lookup[mtg.id] || {};
+        members.forEach(function (mem) { if (mMap[mem.id] === '출석') totalPresent++; });
+      });
+      const avgRate = (meetings.length > 0 && members.length > 0)
+        ? Math.round((totalPresent / (meetings.length * members.length)) * 100)
+        : 0;
+      const donePlans = plans.filter(function (p) { return p.status === '완료'; }).length;
+
+      const meetingRows = meetings.map(function (mtg) {
+        const mMap = lookup[mtg.id] || {};
+        let cnt = 0;
+        members.forEach(function (mem) { if (mMap[mem.id] === '출석') cnt++; });
+        return [formatDateKr(mtg.date) || '-', mtg.title || '-', cnt + '명 출석', mtg.decisions || mtg.agenda || '-'];
+      });
+
+      const attRows = members.map(function (mem, idx) {
+        let p = 0;
+        meetings.forEach(function (mtg) {
+          if (lookup[mtg.id] && lookup[mtg.id][mem.id] === '출석') p++;
+        });
+        const rate = meetings.length > 0 ? Math.round((p / meetings.length) * 100) : 0;
+        return [String(idx + 1), mem.name || '', mem.role || '일반회원', p + ' / ' + meetings.length + '회', rate + '%'];
+      });
+
+      state.activePrintPayload = {
+        fileName: '신창제일교회_한나여전도회_2027_한해기록책',
+        title: '2027년 신창제일교회 한나여전도회 한 해 기록책',
+        subtitle: '재적 ' + members.length + '명 · 총 회의 ' + meetings.length + '회 · 평균 출석률 ' + avgRate + '% · 사업 완료 ' + donePlans + '/' + plans.length + '건',
+        tableHeader: ['날짜', '회의 제목', '출석', '주요 결정사항 / 안건'],
+        rows: meetingRows.length ? meetingRows : [['-', '등록된 회의록이 없습니다.', '-', '-']],
+        photoFileIds: [],
+        appendix: members.length > 0 ? {
+          title: '[별첨] 2027년 회원별 출석 통계',
+          subtitle: '재적 ' + members.length + '명 · 총 회의 ' + meetings.length + '회 · 평균 출석률 ' + avgRate + '%',
+          tableHeader: ['번호', '이름', '직책', '출석 횟수', '출석률'],
+          rows: attRows,
+          summary: '한 해 동안 수고하신 모든 회원님과 임원님들께 감사드립니다.',
+        } : null,
+      };
+
+      const mtgHtml = meetingRows.map(function (r) {
+        return '<tr><td>' + esc(r[0]) + '</td><td style="font-weight:700;">' + esc(r[1]) + '</td><td style="text-align:center;">' + esc(r[2]) + '</td><td>' + esc(r[3]) + '</td></tr>';
+      }).join('');
+      const attHtml = attRows.map(function (r) {
+        return '<tr><td style="text-align:center;">' + esc(r[0]) + '</td><td style="font-weight:700;">' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td><td style="text-align:center;">' + esc(r[3]) + '</td><td style="text-align:center;font-weight:700;color:#1E4331;">' + esc(r[4]) + '</td></tr>';
+      }).join('');
+
+      closeModal('settingsModal');
+      $('printModalTitle').textContent = '2027 한 해 기록책 미리보기';
+      $('printDoc').innerHTML =
+        '<h1 class="serif">2027년 신창제일교회 한나여전도회 한 해 기록책</h1>' +
+        '<div class="print-sub">재적 ' + members.length + '명 · 총 회의 ' + meetings.length + '회 · 평균 출석률 ' + avgRate + '% · 사업 완료 ' + donePlans + '/' + plans.length + '건</div>' +
+        '<table class="print-table"><thead><tr><th>날짜</th><th>회의 제목</th><th style="text-align:center;">출석</th><th>주요 결정사항 / 안건</th></tr></thead>' +
+        '<tbody>' + (mtgHtml || '<tr><td colspan="4" style="text-align:center;color:#777;">등록된 회의록이 없습니다.</td></tr>') + '</tbody></table>' +
+        (members.length > 0
+          ? '<div class="print-appendix"><h1 class="serif" style="font-size:18px;">[별첨] 2027년 회원별 출석 통계</h1>' +
+              '<div class="print-sub">평균 출석률 ' + avgRate + '%</div>' +
+              '<table class="print-table"><thead><tr><th style="width:44px;text-align:center;">번호</th><th>이름</th><th>직책</th><th style="text-align:center;">출석 횟수</th><th style="text-align:center;">출석률</th></tr></thead>' +
+              '<tbody>' + attHtml + '</tbody></table></div>'
+          : '');
+      openModal('printModal');
+    }
+
+    /* ==================== Kakao Text Paste (Attendance / Members) ==================== */
+    function openKakaoPasteModal(mode) {
+      state.kakaoPasteMode = mode;
+      $('kakaoPasteInput').value = '';
+      $('kakaoPasteResult').style.display = 'none';
+      if (mode === 'attendance') {
+        $('kakaoPasteTitle').textContent = '📋 카톡으로 참석자 자동 체크';
+        $('kakaoPasteHint').textContent = '카톡에서 받은 참석자 글을 붙여넣으면, 등록된 회원 이름을 찾아 자동으로 「출석」 체크해 드려요!';
+        $('kakaoPasteInput').placeholder = '예: 내일 월례회 김한나, 이마리아, 박은혜 참석합니다!';
+        $('kakaoPasteApplyBtn').textContent = '참석자 찾아 체크하기';
+      } else {
+        $('kakaoPasteTitle').textContent = '📋 카톡 글로 명단 추가';
+        $('kakaoPasteHint').textContent = '카톡으로 받은 명단 글을 붙여넣으면 이름·연락처·생년월일·직책을 자동으로 정리해 드려요!';
+        $('kakaoPasteInput').placeholder = '예:\n김한나 권사 010-1234-5678 1972\n이마리아 집사 010-9876-5432 78년생';
+        $('kakaoPasteApplyBtn').textContent = '명단 정리해서 확인하기';
+      }
+      openModal('kakaoPasteModal');
+    }
+
+    function parseKakaoMembersLocal(text) {
+      const lines = String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+      const out = [];
+      lines.forEach(function (line) {
+        let work = line.replace(/[|│｜\t,]+/g, ' ').replace(/\s+/g, ' ').trim();
+        let phone = '';
+        const pm = work.match(/(01[016789])[-.\s]?(\d{3,4})[-.\s]?(\d{4})/);
+        if (pm) { phone = pm[1] + '-' + pm[2] + '-' + pm[3]; work = work.replace(pm[0], ' '); }
+        let birthDate = '';
+        const fm = work.match(/(19\d{2}|20\d{2})[-./년\s](\d{1,2})[-./월\s](\d{1,2})일?/);
+        if (fm) { birthDate = fm[1] + '-' + ('0' + fm[2]).slice(-2) + '-' + ('0' + fm[3]).slice(-2); work = work.replace(fm[0], ' '); }
+        else {
+          const ym = work.match(/(?:^|[^\d])((?:19\d{2}|20[0-2]\d))(?:년생|년)?(?=$|[^\d])/);
+          if (ym) { birthDate = ym[1]; work = work.replace(ym[1], ' '); }
+          else {
+            const y2 = work.match(/(?:^|[\s(|/,])(?:'|’)?(\d{2})(?:년생|년)(?=$|[\s)|/,])/);
+            if (y2) {
+              const n = Number(y2[1]);
+              birthDate = String(n >= 25 ? 1900 + n : 2000 + n);
+              work = work.replace(y2[0], ' ');
+            }
+          }
+        }
+        let role = '일반회원';
+        const rm = work.match(/(부회장|회장|총무|회계|서기|임원|일반회원)/);
+        if (rm) { role = rm[1]; work = work.replace(rm[0], ' '); }
+        const titles = [];
+        work = work.replace(/(권사|집사|장로|전도사|목사|사모|성도)/g, function (t) { titles.push(t); return ' '; });
+        const nameMatch = work.replace(/^\s*\d{1,3}[\s.)\]:-]*/, '').match(/[가-힣]{2,4}/);
+        if (!nameMatch) return;
+        out.push({
+          checked: true,
+          name: nameMatch[0],
+          role: role,
+          phone: phone,
+          birthDate: birthDate,
+          note: titles.join(' '),
+        });
+      });
+      return out;
+    }
+
+    function handleKakaoPasteApply() {
+      const text = ($('kakaoPasteInput').value || '').trim();
+      if (!text) {
+        showToast('카톡에서 복사한 글을 먼저 붙여넣어 주세요.');
+        return;
+      }
+
+      if (state.kakaoPasteMode === 'attendance') {
+        const matched = [];
+        state.members.forEach(function (mem) {
+          const nm = (mem.name || '').trim();
+          if (nm && text.indexOf(nm) !== -1) {
+            state.activeAttendanceMap[mem.id] = '출석';
+            matched.push(nm);
+          }
+        });
+        renderAttendanceChecklist();
+        saveMeetingDraftLocal();
+        closeModal('kakaoPasteModal');
+        if (matched.length > 0) {
+          showSuccessCheck(matched.length + '명 출석 체크 완료!');
+        } else {
+          showToast('명단과 일치하는 이름을 찾지 못했어요.');
+        }
+        return;
+      }
+
+      const parsed = parseKakaoMembersLocal(text);
+      if (parsed.length === 0) {
+        showToast('정리할 수 있는 회원 이름을 찾지 못했어요.');
+        return;
+      }
+      state.ocrRows = parsed;
+      state.ocrRawText = text;
+      setOcrMode('add');
+      closeModal('kakaoPasteModal');
+      openMemberImportModal();
+      showToast(parsed.length + '명을 정리했어요! 확인 후 등록해 주세요.');
+    }
+
     function setLoading(show, msg) {
       const el = $('loadingOverlay');
       if (msg) {
@@ -460,12 +806,12 @@
       layer.innerHTML = html;
       state.snowOn = true;
       layer.classList.add('active');
-      $('snowToggleBtn').classList.add('active');
+      $('snowToggleBtn').textContent = '❄ 눈송이 켜짐';
 
       $('snowToggleBtn').addEventListener('click', function () {
         state.snowOn = !state.snowOn;
         layer.classList.toggle('active', state.snowOn);
-        $('snowToggleBtn').classList.toggle('active', state.snowOn);
+        $('snowToggleBtn').textContent = state.snowOn ? '❄ 눈송이 켜짐' : '❄ 눈송이 꺼짐';
       });
     }
 
@@ -682,7 +1028,9 @@
       wrap.innerHTML = filtered.map(function (m) {
         const exec = isExecutive(m.role);
         const initial = (m.name || '?').slice(0, 1);
-        const callHref = m.phone ? 'tel:' + m.phone.replace(/[^0-9+]/g, '') : '';
+        const digits = m.phone ? m.phone.replace(/[^0-9+]/g, '') : '';
+        const callHref = digits ? 'tel:' + digits : '';
+        const smsHref = digits ? 'sms:' + digits : '';
         return (
           '<div class="member-card" data-open-member="' + esc(m.id || '') + '"' + (activeSnap ? ' data-readonly="1"' : '') + '>' +
             '<div class="member-avatar ' + (exec ? 'exec' : '') + '">' + esc(initial) + '</div>' +
@@ -697,7 +1045,10 @@
               '</div>' +
             '</div>' +
             (callHref
-              ? '<a class="call-chip" href="' + esc(callHref) + '" onclick="event.stopPropagation();" title="전화 걸기">📞</a>'
+              ? '<div class="member-actions">' +
+                  '<a class="call-chip" href="' + esc(callHref) + '" onclick="event.stopPropagation();" title="전화 걸기">📞</a>' +
+                  '<a class="call-chip sms-chip" href="' + esc(smsHref) + '" onclick="event.stopPropagation();" title="문자 보내기">💬</a>' +
+                '</div>'
               : '') +
           '</div>'
         );
@@ -872,7 +1223,7 @@
         else state.members.push(saved);
         closeModal('memberModal');
         renderAll();
-        showToast('회원 정보를 저장했어요.');
+        showSuccessCheck('저장되었습니다!');
       } catch (err) {
         showToast('저장 오류: ' + err.message);
       } finally {
@@ -883,7 +1234,8 @@
     async function handleDeleteMember() {
       const id = $('memId').value;
       if (!id) return;
-      if (!confirm('이 회원을 명단에서 삭제할까요? (기존 출석 기록도 함께 정리됩니다)')) return;
+      const backup = state.members.find(function (x) { return x.id === id; });
+      if (!confirm('이 회원을 명단에서 삭제할까요? (방금 삭제한 항목은 되돌릴 수 있어요)')) return;
       setLoading(true, '삭제하는 중입니다...');
       try {
         await gasCall('deleteMember', id);
@@ -891,7 +1243,7 @@
         state.attendance = state.attendance.filter(function (a) { return a.memberId !== id; });
         closeModal('memberModal');
         renderAll();
-        showToast('회원을 삭제했어요.');
+        if (backup) recordDeletedItem({ type: 'member', label: backup.name, data: backup });
       } catch (err) {
         showToast('삭제 오류: ' + err.message);
       } finally {
@@ -1378,13 +1730,25 @@
         state.attendance
           .filter(function (a) { return a.meetingId === m.id; })
           .forEach(function (a) { state.activeAttendanceMap[a.memberId] = a.status; });
+      } else {
+        // 작성 중이던 임시저장 회의록 복구 여부 확인
+        const savedDraft = readMeetingDraftLocal();
+        if (savedDraft && confirm('작성 중이던 회의록 임시본이 있어요. 이어서 쓰시겠어요?\n(취소를 누르면 새로 작성합니다)')) {
+          $('mtgDate').value = savedDraft.date || todayStr();
+          $('mtgTitle').value = savedDraft.title || '';
+          $('mtgAgenda').value = savedDraft.agenda || '';
+          $('mtgContent').value = savedDraft.content || '';
+          $('mtgDecisions').value = savedDraft.decisions || '';
+          state.activeAttendanceMap = savedDraft.attendanceMap || {};
+        } else {
+          clearMeetingDraftLocal();
+        }
       }
 
       // Reset AI audio draft UI for fresh meeting editing
       clearMeetingAudio();
       if ($('attMemberSearch')) $('attMemberSearch').value = '';
       $('mtgAiHintInput').value = '';
-      $('mtgAiSettingsBox').style.display = 'none';
       $('mtgAiTranscriptWrap').style.display = 'none';
       $('mtgAiTranscriptBox').style.display = 'none';
       $('mtgAiTranscriptBox').textContent = '';
@@ -1611,9 +1975,9 @@
       }
 
       if (!state.ocrSettings.hasGeminiKey) {
-        $('mtgAiSettingsBox').style.display = 'block';
+        openModal('settingsModal');
         updateMeetingAiKeyStatus();
-        showToast('먼저 위 [AI 키 설정]에 무료 Gemini API 키를 입력해 주세요.');
+        showToast('먼저 [설정 → AI 키 설정]에 Gemini API 키를 입력해 주세요.');
         return;
       }
 
@@ -2029,9 +2393,10 @@
           state.attendance = state.attendance.concat(res.attendance);
         }
 
+        clearMeetingDraftLocal();
         closeModal('meetingModal');
         renderAll();
-        showToast('회의록과 출석을 저장했어요.');
+        showSuccessCheck('회의록 저장 완료!');
       } catch (err) {
         showToast('저장 오류: ' + err.message);
       } finally {
@@ -2042,7 +2407,9 @@
     async function handleDeleteMeeting() {
       const id = $('mtgId').value;
       if (!id) return;
-      if (!confirm('이 회의록과 출석 기록, 첨부된 사진을 삭제(드라이브 휴지통 이동)할까요?')) return;
+      const backupMtg = state.meetings.find(function (x) { return x.id === id; });
+      const backupAtt = state.attendance.filter(function (a) { return a.meetingId === id; });
+      if (!confirm('이 회의록과 출석 기록을 삭제할까요? (방금 삭제한 항목은 되돌릴 수 있어요)')) return;
       setLoading(true, '회의록을 삭제하고 있습니다...');
       try {
         await gasCall('deleteMeeting', id);
@@ -2050,7 +2417,7 @@
         state.attendance = state.attendance.filter(function (a) { return a.meetingId !== id; });
         closeModal('meetingModal');
         renderAll();
-        showToast('회의록을 삭제했어요.');
+        if (backupMtg) recordDeletedItem({ type: 'meeting', label: backupMtg.title, data: backupMtg, attendance: backupAtt });
       } catch (err) {
         showToast('삭제 오류: ' + err.message);
       } finally {
@@ -2381,7 +2748,7 @@
         });
         closeModal('planModal');
         renderAll();
-        showToast('사업계획을 저장했어요.');
+        showSuccessCheck('저장되었습니다!');
       } catch (err) {
         showToast('저장 오류: ' + err.message);
       } finally {
@@ -2392,14 +2759,15 @@
     async function handleDeletePlan() {
       const id = $('plnId').value;
       if (!id) return;
-      if (!confirm('이 사업계획을 삭제할까요?')) return;
+      const backup = state.plans.find(function (x) { return x.id === id; });
+      if (!confirm('이 사업계획을 삭제할까요? (방금 삭제한 항목은 되돌릴 수 있어요)')) return;
       setLoading(true, '삭제하는 중입니다...');
       try {
         await gasCall('deletePlan', id);
         state.plans = state.plans.filter(function (x) { return x.id !== id; });
         closeModal('planModal');
         renderAll();
-        showToast('사업계획을 삭제했어요.');
+        if (backup) recordDeletedItem({ type: 'plan', label: backup.title, data: backup });
       } catch (err) {
         showToast('삭제 오류: ' + err.message);
       } finally {
@@ -2512,7 +2880,7 @@
         });
         closeModal('budgetModal');
         renderAll();
-        showToast('예산 메모를 저장했어요.');
+        showSuccessCheck('저장되었습니다!');
       } catch (err) {
         showToast('저장 오류: ' + err.message);
       } finally {
@@ -2523,14 +2891,15 @@
     async function handleDeleteBudget() {
       const id = $('bdgId').value;
       if (!id) return;
-      if (!confirm('이 예산 메모와 첨부된 결산표 사진을 삭제(드라이브 휴지통 이동)할까요?')) return;
+      const backup = state.budgets.find(function (x) { return x.id === id; });
+      if (!confirm('이 예산 메모를 삭제할까요? (방금 삭제한 항목은 되돌릴 수 있어요)')) return;
       setLoading(true, '삭제하는 중입니다...');
       try {
         await gasCall('deleteBudget', id);
         state.budgets = state.budgets.filter(function (x) { return x.id !== id; });
         closeModal('budgetModal');
         renderAll();
-        showToast('예산 메모를 삭제했어요.');
+        if (backup) recordDeletedItem({ type: 'budget', label: backup.title, data: backup });
       } catch (err) {
         showToast('삭제 오류: ' + err.message);
       } finally {
@@ -2714,6 +3083,7 @@
           state.activeAttendanceMap[mid] = state.activeAttendanceMap[mid] === st ? '' : st;
           if (!state.activeAttendanceMap[mid]) delete state.activeAttendanceMap[mid];
           renderAttendanceChecklist();
+          saveMeetingDraftLocal();
           return;
         }
         const attRow = ev.target.closest('[data-att-row]');
@@ -2722,6 +3092,7 @@
           state.activeAttendanceMap[mid] = state.activeAttendanceMap[mid] === '출석' ? '' : '출석';
           if (!state.activeAttendanceMap[mid]) delete state.activeAttendanceMap[mid];
           renderAttendanceChecklist();
+          saveMeetingDraftLocal();
           return;
         }
         const copyMtgBtn = ev.target.closest('[data-copy-meeting]');
@@ -2793,14 +3164,77 @@
         const draft = getDraftMeetingObject();
         openMeetingPrint(draft, draft._attList);
       });
-      $('toggleMtgAiSettingsBtn').addEventListener('click', function () {
-        const box = $('mtgAiSettingsBox');
-        const opening = box.style.display === 'none';
-        box.style.display = opening ? 'block' : 'none';
-        if (opening) updateMeetingAiKeyStatus();
-      });
       $('mtgSaveGeminiKeyBtn').addEventListener('click', handleSaveMtgGeminiKey);
       $('mtgRecordBtn').addEventListener('click', handleToggleMeetingRecording);
+
+      // Meeting draft autosave on typing
+      ['mtgDate', 'mtgTitle', 'mtgAgenda', 'mtgContent', 'mtgDecisions'].forEach(function (fid) {
+        $(fid).addEventListener('input', saveMeetingDraftLocal);
+        $(fid).addEventListener('change', saveMeetingDraftLocal);
+      });
+
+      // Mother-in-law friendly UI controls
+      $('fontSizeCycleBtn').addEventListener('click', function () {
+        const cur = document.documentElement.getAttribute('data-font') || 'normal';
+        const next = cur === 'normal' ? 'large' : cur === 'large' ? 'xlarge' : 'normal';
+        applyFontSize(next);
+        showToast('글씨 크기: ' + FONT_LABELS[next]);
+      });
+      $('openSettingsBtn').addEventListener('click', function () {
+        renderUndoTrashBox();
+        updateMeetingAiKeyStatus();
+        openModal('settingsModal');
+      });
+      document.querySelectorAll('.font-opt').forEach(function (btn) {
+        btn.addEventListener('click', function () { applyFontSize(btn.dataset.font); });
+      });
+      document.querySelectorAll('.theme-chip').forEach(function (btn) {
+        btn.addEventListener('click', function () { applyTheme(btn.dataset.theme); });
+      });
+      $('undoBarBtn').addEventListener('click', handleUndoDelete);
+      $('openAnnualReportBtn').addEventListener('click', openAnnualReportPreview);
+      $('settingsAnnualReportBtn').addEventListener('click', openAnnualReportPreview);
+      $('openKakaoAttBtn').addEventListener('click', function () { openKakaoPasteModal('attendance'); });
+      $('openKakaoMemberImportBtn').addEventListener('click', function () { openKakaoPasteModal('members'); });
+      $('kakaoPasteApplyBtn').addEventListener('click', handleKakaoPasteApply);
+      $('copyAllBirthdayBtn').addEventListener('click', function () {
+        const currentMonth = ('0' + (new Date().getMonth() + 1)).slice(-2);
+        const bdays = state.members.filter(function (m) {
+          if (!m.birthDate) return false;
+          const parts = m.birthDate.split('-');
+          return parts.length === 3 && parts[1] === currentMonth;
+        });
+        if (bdays.length === 0) { showToast('이번 달 생일 회원이 없습니다.'); return; }
+        const names = bdays.map(function (m) {
+          const day = (m.birthDate.split('-')[2] || '').replace(/^0/, '');
+          return m.name + '님(' + Number(currentMonth) + '/' + day + ')';
+        }).join(', ');
+        const msg =
+          '🎂 [신창제일교회 한나여전도회 ' + Number(currentMonth) + '월 생일 축하]\n\n' +
+          names + '의 생일을 진심으로 축하드립니다! 💐\n' +
+          '올 한 해도 주님의 사랑과 평강 속에서 늘 건강하고 기쁜 날들 가득하시길 기도합니다. 축복합니다! 🙏';
+        copyTextSafe(msg);
+      });
+
+      // Numeric keypad on login screen
+      $('authKeypad').addEventListener('click', function (ev) {
+        const btn = ev.target.closest('[data-kp]');
+        if (!btn) return;
+        const inp = $('authLoginPassInput');
+        const val = btn.dataset.kp;
+        if (val === 'clear') inp.value = '';
+        else if (val === 'back') inp.value = inp.value.slice(0, -1);
+        else inp.value += val;
+      });
+      $('authToggleKeypadBtn').addEventListener('click', function () {
+        const kp = $('authKeypad');
+        const inp = $('authLoginPassInput');
+        const hiding = kp.style.display !== 'none';
+        kp.style.display = hiding ? 'none' : 'grid';
+        inp.setAttribute('inputmode', hiding ? 'text' : 'numeric');
+        $('authToggleKeypadBtn').textContent = hiding ? '큰 숫자 키패드로 입력하기' : '키보드로 직접 입력하기';
+        if (hiding) inp.focus();
+      });
       $('mtgAudioInput').addEventListener('change', function (e) {
         handleMeetingAudioFile(e.target.files);
         e.target.value = '';
@@ -3093,6 +3527,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', function () {
+      initPreferences();
       initSnow();
       initPwaSupport();
       bindEvents();

@@ -69,13 +69,28 @@
         <button id="authSetupSubmitBtn" class="btn btn-primary" type="button" style="width:100%;">비밀번호 설정하고 시작</button>
       </div>
 
-      <!-- Step 3: Login -->
+      <!-- Step 3: Login (with big friendly numeric keypad) -->
       <div id="authLoginSection" style="display:none;">
-        <div class="form-group" style="text-align:left;">
+        <div class="form-group" style="text-align:left;margin-bottom:10px;">
           <label class="form-label" for="authLoginPassInput">비밀번호</label>
-          <input id="authLoginPassInput" class="text-input" type="password" inputmode="text" placeholder="비밀번호를 입력해 주세요" />
+          <input id="authLoginPassInput" class="text-input auth-pass-input" type="password" inputmode="numeric" placeholder="비밀번호 입력" />
         </div>
-        <button id="authLoginSubmitBtn" class="btn btn-primary" type="button" style="width:100%;">잠금 해제</button>
+        <div id="authKeypad" class="auth-keypad" aria-label="숫자 키패드">
+          <button type="button" class="kp-btn" data-kp="1">1</button>
+          <button type="button" class="kp-btn" data-kp="2">2</button>
+          <button type="button" class="kp-btn" data-kp="3">3</button>
+          <button type="button" class="kp-btn" data-kp="4">4</button>
+          <button type="button" class="kp-btn" data-kp="5">5</button>
+          <button type="button" class="kp-btn" data-kp="6">6</button>
+          <button type="button" class="kp-btn" data-kp="7">7</button>
+          <button type="button" class="kp-btn" data-kp="8">8</button>
+          <button type="button" class="kp-btn" data-kp="9">9</button>
+          <button type="button" class="kp-btn kp-sub" data-kp="clear">지우기</button>
+          <button type="button" class="kp-btn" data-kp="0">0</button>
+          <button type="button" class="kp-btn kp-sub" data-kp="back">←</button>
+        </div>
+        <button id="authLoginSubmitBtn" class="btn btn-primary" type="button" style="width:100%;height:46px;font-size:15px;">잠금 해제</button>
+        <button id="authToggleKeypadBtn" class="btn btn-link" type="button" style="margin-top:6px;">키보드로 직접 입력하기</button>
       </div>
 
       <div id="authErrorMsg" class="auth-error" style="display:none;"></div>
@@ -114,26 +129,20 @@
           </svg>
         </div>
         <div class="hero-text">
-          <div class="hero-eyebrow">🎄 2027 · Merry Christmas &amp; Grace</div>
+          <div id="heroEyebrow" class="hero-eyebrow">🎄 2027 · Merry Christmas &amp; Grace</div>
           <h1 class="hero-title serif">신창제일교회 한나여전도회</h1>
-          <p class="hero-sub">서기 기록 수첩 · 회의록 · 명단 · 출석 · 사업계획 · 예산기록</p>
+          <p class="hero-sub">서기 기록 수첩 · 회의록 · 출석부 · 명단 · 사업계획 · 예산</p>
         </div>
       </div>
       <div class="hero-actions">
         <button id="installAppBtn" class="icon-pill" type="button" style="display:none;" title="휴대폰 홈 화면에 앱으로 설치">
           <span>📲</span><span class="pill-text">앱 설치</span>
         </button>
-        <button id="snowToggleBtn" class="icon-pill active" type="button" title="눈송이 효과 켜기/끄기">
-          <span>❄</span><span class="pill-text">눈송이</span>
+        <button id="fontSizeCycleBtn" class="icon-pill" type="button" title="글씨 크기 조절">
+          <span>가+</span><span class="pill-text" id="fontSizeLabel">보통</span>
         </button>
-        <a id="sheetLinkBtn" class="icon-pill" href="#" target="_blank" rel="noopener" style="display:none;" title="연결된 구글 시트 열기">
-          <span>📊</span><span class="pill-text">시트</span>
-        </a>
-        <a id="driveLinkBtn" class="icon-pill" href="#" target="_blank" rel="noopener" style="display:none;" title="연결된 구글 드라이브 폴더 열기">
-          <span>📁</span><span class="pill-text">드라이브</span>
-        </a>
-        <button id="lockAppBtn" class="icon-pill" type="button" title="앱 잠그기">
-          <span>🔒</span><span class="pill-text">잠금</span>
+        <button id="openSettingsBtn" class="icon-pill" type="button" title="설정 및 도구">
+          <span>⚙</span><span class="pill-text">설정</span>
         </button>
       </div>
     </header>
@@ -212,8 +221,20 @@
       <div id="homeBirthdayCard" class="card" style="display:none;">
         <div class="card-title">
           <span class="serif">🎂 이번 달 생일 회원</span>
+          <button id="copyAllBirthdayBtn" class="btn btn-gold btn-sm" type="button">카톡 축하 문구 복사</button>
         </div>
         <div id="homeBirthdayList" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
+      </div>
+
+      <!-- 2027 한 해 기록책 요약 카드 -->
+      <div class="card annual-book-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div class="serif" style="font-size:15.5px;font-weight:700;color:var(--pine-deep);">📖 2027 한 해 기록책 만들기</div>
+            <div style="font-size:12.5px;color:var(--text-sub);margin-top:2px;">회의록 요약 · 회원별 출석률 · 사업계획을 한 권의 A4 PDF로 모아 저장해요.</div>
+          </div>
+          <button id="openAnnualReportBtn" class="btn btn-primary btn-sm" type="button">기록책 PDF 보기</button>
+        </div>
       </div>
     </section>
 
@@ -297,6 +318,7 @@
         </div>
         <div class="head-actions">
           <button class="btn btn-outline" type="button" id="printMembersBtn">인쇄·PDF</button>
+          <button class="btn btn-outline" type="button" id="openKakaoMemberImportBtn">📋 카톡 글 추가</button>
           <button class="btn btn-gold" type="button" id="openMemberImportBtn">📷 사진으로 추가·업데이트</button>
           <button class="btn btn-primary" type="button" id="newMemberBtn">+ 회원 추가</button>
         </div>
@@ -632,6 +654,7 @@
             <div class="att-toolbar">
               <div id="attSummary" class="att-summary">출석 0 / 결석 0</div>
               <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                <button class="btn btn-gold btn-sm" type="button" id="openKakaoAttBtn">📋 카톡 붙여넣기</button>
                 <button class="btn btn-outline btn-sm" type="button" id="attAllPresentBtn">전체 출석</button>
                 <button class="btn btn-outline btn-sm" type="button" id="attAllAbsentBtn">전체 결석</button>
                 <button class="btn btn-outline btn-sm" type="button" id="attClearAllBtn">초기화</button>
@@ -642,36 +665,25 @@
           </div>
         </div>
 
-        <!-- AI 회의록 자동 작성 (음성 녹음 + 음성 파일 + 첨부 사진) -->
+        <!-- 초간단 3단계 말로 쓰기 (AI 회의록 자동 작성) -->
         <div class="ai-minutes-card">
           <div class="ai-minutes-head">
             <div>
-              <div class="ai-minutes-title">✨ AI 회의록 자동 작성</div>
-              <div class="ai-minutes-sub">음성 녹음 · 음성 파일 · 아래 첨부 사진으로 초안을 자동으로 정리해 드려요.</div>
+              <div class="ai-minutes-title">🎤 말로 쓰기 (자동 회의록 정리)</div>
+              <div class="ai-minutes-sub">① 녹음 끝내기 → ② (선택) 사진·음성 추가 → ③ 자동 정리 누르기</div>
             </div>
-            <button id="toggleMtgAiSettingsBtn" class="btn btn-outline btn-sm" type="button">AI 키 설정</button>
           </div>
 
-          <div id="mtgAiSettingsBox" class="ocr-settings-box" style="display:none;margin-top:10px;margin-bottom:0;">
-            <div style="font-size:12.5px;font-weight:700;color:var(--pine-deep);margin-bottom:4px;">Gemini API 키 (명단 사진 인식과 공용)</div>
-            <p class="form-hint" style="margin:0 0 8px;">한 번만 저장하면 명단 인식과 회의록 자동 작성에 모두 사용됩니다.</p>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <input id="mtgGeminiKeyInput" class="text-input" type="password" style="flex:1;min-width:160px;height:38px;" placeholder="AIza... (비워두고 저장하면 해제)" />
-              <button id="mtgSaveGeminiKeyBtn" class="btn btn-primary btn-sm" type="button">키 저장</button>
-            </div>
-            <div id="mtgGeminiKeyStatus" class="form-hint" style="margin-top:6px;"></div>
-          </div>
-
-          <div class="ai-audio-bar">
-            <button id="mtgRecordBtn" class="btn btn-danger btn-sm" type="button">
-              <span class="rec-dot"></span><span id="mtgRecordLabel">음성 녹음 시작</span>
+          <div class="ai-step-grid">
+            <button id="mtgRecordBtn" class="btn btn-danger ai-big-btn" type="button">
+              <span class="rec-dot"></span><span id="mtgRecordLabel">① 녹음 시작</span>
             </button>
-            <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-              <span>🎵 음성 파일 첨부</span>
+            <label class="btn btn-outline ai-big-btn" style="cursor:pointer;">
+              <span>② 음성 파일</span>
               <input id="mtgAudioInput" type="file" accept="audio/*" style="display:none;" />
             </label>
-            <span id="mtgRecordTimer" class="rec-timer" style="display:none;">00:00</span>
           </div>
+          <div id="mtgRecordTimer" class="rec-timer" style="display:none;margin-top:8px;text-align:center;">00:00</div>
 
           <div id="mtgAudioPreviewBox" class="ai-audio-preview" style="display:none;">
             <audio id="mtgAudioPlayer" controls preload="metadata"></audio>
@@ -681,11 +693,11 @@
             </div>
           </div>
 
-          <input id="mtgAiHintInput" class="text-input" type="text" style="height:38px;margin-top:8px;" placeholder="추가 메모 (선택 · 예: 다음 주 바자회 역할 분담 위주로 정리)" />
+          <input id="mtgAiHintInput" class="text-input" type="text" style="height:40px;margin-top:8px;" placeholder="추가 메모 (선택 · 예: 바자회 준비 위주로 정리)" />
 
           <div class="ai-generate-row">
-            <button id="mtgAiGenerateBtn" class="btn btn-primary" type="button" style="flex:1;">
-              ✨ AI로 회의록 초안 작성하기
+            <button id="mtgAiGenerateBtn" class="btn btn-primary ai-big-btn" type="button" style="flex:1;">
+              ✨ ③ 회의록 자동 정리하기
             </button>
           </div>
 
@@ -891,6 +903,112 @@
       <a id="lightboxDriveLink" class="btn btn-gold btn-sm" href="#" target="_blank" rel="noopener">드라이브에서 열기</a>
       <button id="lightboxCloseBtn" class="btn btn-outline btn-sm" type="button">닫기</button>
     </div>
+  </div>
+
+  <!-- SETTINGS / ADMIN MODAL (keeps main UI calm & mother-in-law friendly) -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title serif">⚙ 설정 · 관리자 도구</h3>
+        <button class="modal-close" type="button" data-close="settingsModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">글씨 크기</label>
+          <div class="segmented" style="width:100%;display:flex;">
+            <button class="seg-btn font-opt" data-font="normal" type="button" style="flex:1;">보통</button>
+            <button class="seg-btn font-opt" data-font="large" type="button" style="flex:1;">크게</button>
+            <button class="seg-btn font-opt" data-font="xlarge" type="button" style="flex:1;">아주 크게</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">계절 분위기 테마</label>
+          <div class="theme-grid">
+            <button class="theme-chip" data-theme="christmas" type="button">🎄 크리스마스</button>
+            <button class="theme-chip" data-theme="newyear" type="button">🌅 새해 복</button>
+            <button class="theme-chip" data-theme="spring" type="button">🌿 봄 햇살</button>
+            <button class="theme-chip" data-theme="classic" type="button">📘 단정한 서재</button>
+          </div>
+        </div>
+
+        <div class="form-group" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <span class="form-label" style="margin:0;">눈 내리는 효과</span>
+          <button id="snowToggleBtn" class="btn btn-outline btn-sm" type="button">❄ 눈송이 켜짐</button>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">방금 삭제한 항목 (되돌리기)</label>
+          <div id="undoTrashBox" class="settings-box">삭제된 항목이 없습니다.</div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">2027 한 해 기록책</label>
+          <button id="settingsAnnualReportBtn" class="btn btn-gold" type="button" style="width:100%;">📖 2027 한 해 기록책 PDF 만들기</button>
+        </div>
+
+        <div class="settings-divider"></div>
+        <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:8px;">관리자 연결 · AI 설정</div>
+
+        <div class="form-group">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a id="sheetLinkBtn" class="btn btn-outline btn-sm" href="#" target="_blank" rel="noopener" style="display:none;flex:1;">📊 구글 시트 열기</a>
+            <a id="driveLinkBtn" class="btn btn-outline btn-sm" href="#" target="_blank" rel="noopener" style="display:none;flex:1;">📁 구글 드라이브 열기</a>
+          </div>
+        </div>
+
+        <div class="ocr-settings-box" style="margin-bottom:12px;">
+          <div style="font-size:12.5px;font-weight:700;color:var(--pine-deep);margin-bottom:4px;">AI 키 설정 (말로 쓰는 회의록 · 손글씨 명단 공용)</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="mtgGeminiKeyInput" class="text-input" type="password" style="flex:1;min-width:160px;height:38px;" placeholder="AIza... (비우고 저장 시 해제)" />
+            <button id="mtgSaveGeminiKeyBtn" class="btn btn-primary btn-sm" type="button">저장</button>
+          </div>
+          <div id="mtgGeminiKeyStatus" class="form-hint" style="margin-top:6px;"></div>
+        </div>
+
+        <button id="lockAppBtn" class="btn btn-danger" type="button" style="width:100%;">🔒 앱 잠그기 (로그아웃)</button>
+      </div>
+      <div class="modal-footer">
+        <div class="modal-footer-right">
+          <button class="btn btn-primary" type="button" data-close="settingsModal">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- KAKAO TEXT PASTE MODAL (Members or Meeting Attendance) -->
+  <div id="kakaoPasteModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="kakaoPasteTitle" class="modal-title serif">📋 카톡 글 붙여넣기</h3>
+        <button class="modal-close" type="button" data-close="kakaoPasteModal">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="kakaoPasteHint" class="form-hint" style="margin:0 0 10px;font-size:13px;"></p>
+        <textarea id="kakaoPasteInput" class="textarea-input" style="min-height:150px;" placeholder="카카오톡에서 복사한 글을 여기에 붙여넣어 주세요."></textarea>
+        <div id="kakaoPasteResult" class="settings-box" style="margin-top:10px;display:none;"></div>
+      </div>
+      <div class="modal-footer">
+        <div class="modal-footer-right">
+          <button class="btn btn-outline" type="button" data-close="kakaoPasteModal">닫기</button>
+          <button id="kakaoPasteApplyBtn" class="btn btn-primary" type="button">자동 정리하기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BIG CENTER SUCCESS CHECK OVERLAY -->
+  <div id="successOverlay" class="success-overlay" aria-live="polite">
+    <div class="success-card">
+      <div class="success-circle">✓</div>
+      <div id="successOverlayText" class="success-text serif">저장되었습니다!</div>
+    </div>
+  </div>
+
+  <!-- UNDO BANNER (after accidental delete) -->
+  <div id="undoBar" class="undo-bar" style="display:none;">
+    <span id="undoBarText">방금 삭제되었습니다.</span>
+    <button id="undoBarBtn" class="btn btn-gold btn-sm" type="button">되돌리기</button>
   </div>
 
   <!-- TOAST -->
