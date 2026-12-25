@@ -29,11 +29,18 @@
       activeMeetingPhotos: [],
       activeAttendanceMap: {}, // memberId -> '출석' | '결석'
       activeBudgetPhotos: [],
-      snowOn: false,
+      snowOn: true,
       ocrRows: [],
       ocrRawText: '',
       ocrMode: 'add', // 'add' | 'replace'
       ocrSettings: { hasGeminiKey: false, hasDriveService: true },
+      // AI meeting audio draft state
+      meetingAudio: null, // { base64Data, mimeType, name, objectUrl }
+      mediaRecorder: null,
+      recordingChunks: [],
+      recordingTimerId: null,
+      recordingSeconds: 0,
+      lastAiMentionedIds: [],
     };
 
     function $(id) {
@@ -411,24 +418,31 @@
     }
 
     function closeModal(id) {
+      if (id === 'meetingModal') {
+        stopRecordingIfActive_();
+      }
       $(id).classList.remove('open');
       if (!document.querySelector('.modal-backdrop.open')) {
         document.body.style.overflow = '';
       }
     }
 
-    /* ==================== Snowfall Toggle ==================== */
+    /* ==================== Snowfall Toggle (ON by default) ==================== */
     function initSnow() {
       const layer = $('snowLayer');
-      const glyphs = ['❄', '✦', '•', '✧'];
+      const glyphs = ['❄', '❅', '✦', '•', '✧'];
+      const tones = ['white', 'gold', 'white', 'silver', 'white'];
       let html = '';
-      for (let i = 0; i < 14; i++) {
-        const left = Math.round((i * 7.3 + 3) % 98);
-        const dur = (11 + (i % 5) * 2.5).toFixed(1);
-        const delay = (-(i * 1.3)).toFixed(1);
-        const size = 10 + (i % 4) * 3;
+      for (let i = 0; i < 28; i++) {
+        const left = Math.round((i * 11.7 + 2) % 97);
+        const dur = (9.5 + (i % 6) * 2.1).toFixed(1);
+        const delay = (-(i * 0.9)).toFixed(1);
+        const size = 9 + (i % 5) * 3;
+        const tone = tones[i % tones.length];
         html +=
-          '<span class="snowflake" style="left:' +
+          '<span class="snowflake ' +
+          tone +
+          '" style="left:' +
           left +
           '%;animation-duration:' +
           dur +
@@ -441,6 +455,9 @@
           '</span>';
       }
       layer.innerHTML = html;
+      state.snowOn = true;
+      layer.classList.add('active');
+      $('snowToggleBtn').classList.add('active');
 
       $('snowToggleBtn').addEventListener('click', function () {
         state.snowOn = !state.snowOn;
@@ -1342,9 +1359,309 @@
           .forEach(function (a) { state.activeAttendanceMap[a.memberId] = a.status; });
       }
 
+      // Reset AI audio draft UI for fresh meeting editing
+      clearMeetingAudio();
+      $('mtgAiHintInput').value = '';
+      $('mtgAiSettingsBox').style.display = 'none';
+      $('mtgAiTranscriptWrap').style.display = 'none';
+      $('mtgAiTranscriptBox').style.display = 'none';
+      $('mtgAiTranscriptBox').textContent = '';
+      $('mtgApplyMentionedBtn').style.display = 'none';
+      state.lastAiMentionedIds = [];
+
       renderAttendanceChecklist();
       renderPhotoGrid('mtgPhotoGrid', state.activeMeetingPhotos, 'meeting');
       openModal('meetingModal');
+
+      gasCall('getOcrSettings').then(function (settings) {
+        if (settings) {
+          state.ocrSettings = settings;
+          updateMeetingAiKeyStatus();
+          updateOcrEngineUI();
+        }
+      }).catch(function () {});
+    }
+
+    /* ==================== AI Meeting Minutes (Audio + Photo) ==================== */
+    function updateMeetingAiKeyStatus() {
+      const el = $('mtgGeminiKeyStatus');
+      if (!el) return;
+      el.textContent = state.ocrSettings.hasGeminiKey
+        ? '✓ 현재 Gemini API 키가 저장되어 있어 바로 AI 회의록을 작성할 수 있어요.'
+        : '무료 Gemini API 키를 입력해 저장하면 음성·사진 자동 회의록이 켜집니다.';
+    }
+
+    async function handleSaveMtgGeminiKey() {
+      const key = ($('mtgGeminiKeyInput').value || '').trim();
+      setLoading(true, 'AI 키 설정을 저장하고 있습니다...');
+      try {
+        const res = await gasCall('saveGeminiApiKey', key);
+        state.ocrSettings.hasGeminiKey = Boolean(res && res.hasGeminiKey);
+        $('mtgGeminiKeyInput').value = '';
+        updateMeetingAiKeyStatus();
+        updateOcrEngineUI();
+        showToast(res.hasGeminiKey ? 'AI 키를 저장했어요! 이제 회의록 자동 작성을 쓸 수 있어요.' : 'AI 키를 해제했어요.');
+      } catch (err) {
+        showToast('설정 저장 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function formatTimer(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2);
+    }
+
+    function stopRecordingIfActive_() {
+      if (state.recordingTimerId) {
+        clearInterval(state.recordingTimerId);
+        state.recordingTimerId = null;
+      }
+      const btn = $('mtgRecordBtn');
+      const label = $('mtgRecordLabel');
+      const timerEl = $('mtgRecordTimer');
+      if (btn) btn.classList.remove('recording');
+      if (label) label.textContent = '음성 녹음 시작';
+      if (timerEl) timerEl.style.display = 'none';
+
+      if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+        try { state.mediaRecorder.stop(); } catch (e) {}
+      }
+    }
+
+    function blobToBase64(blob) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onerror = function () { reject(new Error('음성 데이터를 읽지 못했습니다.')); };
+        reader.onloadend = function () {
+          const res = String(reader.result || '');
+          const comma = res.indexOf(',');
+          resolve(comma >= 0 ? res.slice(comma + 1) : res);
+        };
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function setMeetingAudio(audioObj) {
+      if (state.meetingAudio && state.meetingAudio.objectUrl) {
+        try { URL.revokeObjectURL(state.meetingAudio.objectUrl); } catch (e) {}
+      }
+      state.meetingAudio = audioObj;
+      const box = $('mtgAudioPreviewBox');
+      if (!audioObj) {
+        box.style.display = 'none';
+        $('mtgAudioPlayer').src = '';
+        $('mtgAudioName').textContent = '';
+        return;
+      }
+      box.style.display = 'block';
+      $('mtgAudioPlayer').src = audioObj.objectUrl;
+      const kb = Math.round((audioObj.byteSize || 0) / 1024);
+      const sizeLabel = kb >= 1024 ? (kb / 1024).toFixed(1) + 'MB' : kb + 'KB';
+      $('mtgAudioName').textContent = (audioObj.name || '녹음 파일') + ' (' + sizeLabel + ')';
+    }
+
+    function clearMeetingAudio() {
+      stopRecordingIfActive_();
+      setMeetingAudio(null);
+    }
+
+    async function handleToggleMeetingRecording() {
+      if (state.mediaRecorder && state.mediaRecorder.state === 'recording') {
+        stopRecordingIfActive_();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('이 브라우저에서는 마이크 녹음을 지원하지 않아요. [음성 파일 첨부]를 이용해 주세요.');
+        return;
+      }
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        showToast('마이크 권한을 허용해 주세요. (' + (err.message || err) + ')');
+        return;
+      }
+
+      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      let chosenMime = '';
+      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
+        for (let i = 0; i < candidates.length; i++) {
+          if (MediaRecorder.isTypeSupported(candidates[i])) {
+            chosenMime = candidates[i];
+            break;
+          }
+        }
+      }
+
+      state.recordingChunks = [];
+      let recorder;
+      try {
+        recorder = chosenMime
+          ? new MediaRecorder(stream, { mimeType: chosenMime, audioBitsPerSecond: 32000 })
+          : new MediaRecorder(stream);
+      } catch (e) {
+        recorder = new MediaRecorder(stream);
+      }
+      state.mediaRecorder = recorder;
+
+      recorder.ondataavailable = function (ev) {
+        if (ev.data && ev.data.size > 0) state.recordingChunks.push(ev.data);
+      };
+      recorder.onstop = async function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        const mimeType = (recorder.mimeType || chosenMime || 'audio/webm').split(';')[0];
+        const blob = new Blob(state.recordingChunks, { type: mimeType });
+        state.recordingChunks = [];
+        if (blob.size < 200) {
+          showToast('녹음된 내용이 너무 짧습니다.');
+          return;
+        }
+        if (blob.size > 12 * 1024 * 1024) {
+          showToast('음성 용량이 12MB를 넘었어요. 조금 더 짧게 녹음하거나 나눠 올려 주세요.');
+          return;
+        }
+        try {
+          const b64 = await blobToBase64(blob);
+          const url = URL.createObjectURL(blob);
+          setMeetingAudio({
+            base64Data: b64,
+            mimeType: mimeType,
+            name: '회의 녹음 ' + formatTimer(state.recordingSeconds),
+            byteSize: blob.size,
+            objectUrl: url,
+          });
+          showToast('녹음 완료! 아래 [AI로 회의록 초안 작성하기]를 눌러 주세요.');
+        } catch (err) {
+          showToast('녹음 처리 오류: ' + err.message);
+        }
+      };
+
+      recorder.start(500);
+      state.recordingSeconds = 0;
+      $('mtgRecordBtn').classList.add('recording');
+      $('mtgRecordLabel').textContent = '녹음 중지';
+      $('mtgRecordTimer').style.display = 'inline-block';
+      $('mtgRecordTimer').textContent = '00:00';
+      state.recordingTimerId = setInterval(function () {
+        state.recordingSeconds += 1;
+        $('mtgRecordTimer').textContent = formatTimer(state.recordingSeconds);
+      }, 1000);
+    }
+
+    async function handleMeetingAudioFile(fileList) {
+      const f = fileList && fileList[0];
+      if (!f) return;
+      if (f.size > 12 * 1024 * 1024) {
+        showToast('음성 파일은 12MB 이하로 올려 주세요.');
+        return;
+      }
+      setLoading(true, '음성 파일을 준비하는 중입니다...');
+      try {
+        const b64 = await blobToBase64(f);
+        const url = URL.createObjectURL(f);
+        setMeetingAudio({
+          base64Data: b64,
+          mimeType: f.type || 'audio/mp4',
+          name: f.name || '첨부 음성',
+          byteSize: f.size,
+          objectUrl: url,
+        });
+        showToast('음성 파일이 첨부되었어요! [AI로 회의록 초안 작성하기]를 눌러 주세요.');
+      } catch (err) {
+        showToast('음성 파일 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleGenerateMeetingMinutes() {
+      stopRecordingIfActive_();
+      const hintText = ($('mtgAiHintInput').value || '').trim();
+      const hasAudio = Boolean(state.meetingAudio && state.meetingAudio.base64Data);
+      const photoIds = state.activeMeetingPhotos.slice(0, 4);
+
+      if (!hasAudio && photoIds.length === 0 && !hintText) {
+        showToast('음성 녹음, 음성 파일, 첨부 사진, 또는 추가 메모 중 하나를 먼저 넣어 주세요.');
+        return;
+      }
+
+      if (!state.ocrSettings.hasGeminiKey) {
+        $('mtgAiSettingsBox').style.display = 'block';
+        updateMeetingAiKeyStatus();
+        showToast('먼저 위 [AI 키 설정]에 무료 Gemini API 키를 입력해 주세요.');
+        return;
+      }
+
+      // 캐시에 있는 사진은 inline 전송(더 빠름), 없는 사진은 Drive fileId로 전달
+      const inlinePhotos = [];
+      const drivePhotoIds = [];
+      photoIds.forEach(function (fid) {
+        const cached = state.photoCache[fid];
+        if (cached && cached.dataUrl && cached.dataUrl.indexOf(',') >= 0) {
+          const split = cached.dataUrl.split(',');
+          const mimeM = split[0].match(/data:([^;]+);/);
+          inlinePhotos.push({
+            mimeType: mimeM ? mimeM[1] : 'image/jpeg',
+            base64Data: split[1],
+          });
+        } else {
+          drivePhotoIds.push(fid);
+        }
+      });
+
+      setLoading(true, 'AI가 음성과 사진을 분석해 회의록을 작성 중입니다...');
+      try {
+        const res = await gasCall('generateMeetingMinutes', {
+          audioBase64: hasAudio ? state.meetingAudio.base64Data : '',
+          audioMimeType: hasAudio ? state.meetingAudio.mimeType : '',
+          inlinePhotos: inlinePhotos,
+          photoFileIds: drivePhotoIds,
+          currentTitle: $('mtgTitle').value.trim(),
+          currentDate: $('mtgDate').value,
+          hintText: hintText,
+          memberNames: state.members.map(function (m) { return m.name; }).filter(Boolean),
+        });
+
+        if (res.title && !$('mtgTitle').value.trim()) $('mtgTitle').value = res.title;
+        if (res.agenda) $('mtgAgenda').value = res.agenda;
+        if (res.content) $('mtgContent').value = res.content;
+        if (res.decisions) $('mtgDecisions').value = res.decisions;
+
+        // Transcript & mentioned attendees
+        const wrap = $('mtgAiTranscriptWrap');
+        const hasTranscript = Boolean(res.transcript);
+        const mentionedIds = [];
+        if (Array.isArray(res.attendeesMentioned)) {
+          res.attendeesMentioned.forEach(function (nm) {
+            const found = state.members.find(function (m) { return (m.name || '').trim() === String(nm).trim(); });
+            if (found && mentionedIds.indexOf(found.id) === -1) mentionedIds.push(found.id);
+          });
+        }
+        state.lastAiMentionedIds = mentionedIds;
+
+        if (hasTranscript || mentionedIds.length > 0) {
+          wrap.style.display = 'block';
+          $('mtgAiTranscriptBox').textContent = res.transcript || '(추출된 원문 요약 없음)';
+          $('mtgAiTranscriptBox').style.display = 'none';
+          $('mtgAiTranscriptToggleBtn').textContent = '▸ 인식 원문 / 녹취 요약 보기';
+          const applyBtn = $('mtgApplyMentionedBtn');
+          if (mentionedIds.length > 0) {
+            applyBtn.style.display = 'inline-flex';
+            applyBtn.textContent = '언급된 ' + mentionedIds.length + '명 출석 반영';
+          } else {
+            applyBtn.style.display = 'none';
+          }
+        }
+
+        showToast('AI 회의록 초안을 채웠어요! 내용 확인 후 [저장]을 눌러 주세요.');
+      } catch (err) {
+        showToast('AI 작성 실패: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
     }
 
     function renderAttendanceChecklist() {
@@ -2051,6 +2368,32 @@
       $('printMeetingBtn').addEventListener('click', function () {
         const draft = getDraftMeetingObject();
         openMeetingPrint(draft, draft._attList);
+      });
+      $('toggleMtgAiSettingsBtn').addEventListener('click', function () {
+        const box = $('mtgAiSettingsBox');
+        const opening = box.style.display === 'none';
+        box.style.display = opening ? 'block' : 'none';
+        if (opening) updateMeetingAiKeyStatus();
+      });
+      $('mtgSaveGeminiKeyBtn').addEventListener('click', handleSaveMtgGeminiKey);
+      $('mtgRecordBtn').addEventListener('click', handleToggleMeetingRecording);
+      $('mtgAudioInput').addEventListener('change', function (e) {
+        handleMeetingAudioFile(e.target.files);
+        e.target.value = '';
+      });
+      $('mtgAudioClearBtn').addEventListener('click', clearMeetingAudio);
+      $('mtgAiGenerateBtn').addEventListener('click', handleGenerateMeetingMinutes);
+      $('mtgAiTranscriptToggleBtn').addEventListener('click', function () {
+        const box = $('mtgAiTranscriptBox');
+        const opening = box.style.display === 'none';
+        box.style.display = opening ? 'block' : 'none';
+        $('mtgAiTranscriptToggleBtn').textContent = opening ? '▾ 인식 원문 / 녹취 요약 접기' : '▸ 인식 원문 / 녹취 요약 보기';
+      });
+      $('mtgApplyMentionedBtn').addEventListener('click', function () {
+        if (!state.lastAiMentionedIds.length) return;
+        state.lastAiMentionedIds.forEach(function (id) { state.activeAttendanceMap[id] = '출석'; });
+        renderAttendanceChecklist();
+        showToast(state.lastAiMentionedIds.length + '명을 출석으로 체크했어요!');
       });
 
       $('newMemberBtn').addEventListener('click', function () {

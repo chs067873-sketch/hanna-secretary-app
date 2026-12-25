@@ -21,8 +21,8 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Optional subtle Christmas snow effect -->
-  <div id="snowLayer" class="snow-layer" aria-hidden="true"></div>
+  <!-- Falling Christmas snow effect (ON by default) -->
+  <div id="snowLayer" class="snow-layer active" aria-hidden="true"></div>
 
   <!-- Loading Overlay -->
   <div id="loadingOverlay" class="loading-overlay">
@@ -88,6 +88,20 @@
   <div class="app-shell">
     <!-- Hero Header -->
     <header class="hero-header">
+      <!-- Subtle Christmas garland & warm twinkling fairy lights -->
+      <div class="hero-garland" aria-hidden="true">
+        <svg viewBox="0 0 800 32" preserveAspectRatio="none" fill="none">
+          <path d="M0 6 Q100 28 200 10 T400 12 T600 10 T800 8" stroke="rgba(212,175,98,0.45)" stroke-width="1.4" fill="none"/>
+          <circle class="twinkle t1" cx="70" cy="18" r="3.2" fill="#FDE6A8"/>
+          <circle class="twinkle t2" cx="155" cy="19" r="2.8" fill="#D4747E"/>
+          <circle class="twinkle t3" cx="250" cy="12" r="3.4" fill="#FDE6A8"/>
+          <circle class="twinkle t4" cx="345" cy="16" r="2.8" fill="#B6E3C6"/>
+          <circle class="twinkle t1" cx="445" cy="12" r="3.2" fill="#FDE6A8"/>
+          <circle class="twinkle t2" cx="540" cy="16" r="2.8" fill="#D4747E"/>
+          <circle class="twinkle t3" cx="635" cy="12" r="3.3" fill="#FDE6A8"/>
+          <circle class="twinkle t4" cx="725" cy="14" r="2.8" fill="#B6E3C6"/>
+        </svg>
+      </div>
       <div class="hero-brand">
         <div class="hero-emblem" aria-hidden="true">
           <!-- Graceful Christmas Star + Wreath/Cross SVG -->
@@ -99,8 +113,8 @@
             <circle cx="23.5" cy="24.5" r="1.9" fill="#A83844"/>
           </svg>
         </div>
-        <div>
-          <div class="hero-eyebrow">✦ 2027 · Merry Christmas &amp; Grace</div>
+        <div class="hero-text">
+          <div class="hero-eyebrow">🎄 2027 · Merry Christmas &amp; Grace</div>
           <h1 class="hero-title serif">신창제일교회 한나여전도회</h1>
           <p class="hero-sub">서기 기록 수첩 · 회의록 · 명단 · 출석 · 사업계획 · 예산기록</p>
         </div>
@@ -109,7 +123,7 @@
         <button id="installAppBtn" class="icon-pill" type="button" style="display:none;" title="휴대폰 홈 화면에 앱으로 설치">
           <span>📲</span><span class="pill-text">앱 설치</span>
         </button>
-        <button id="snowToggleBtn" class="icon-pill" type="button" title="눈송이 효과 켜기/끄기">
+        <button id="snowToggleBtn" class="icon-pill active" type="button" title="눈송이 효과 켜기/끄기">
           <span>❄</span><span class="pill-text">눈송이</span>
         </button>
         <a id="sheetLinkBtn" class="icon-pill" href="#" target="_blank" rel="noopener" style="display:none;" title="연결된 구글 시트 열기">
@@ -236,7 +250,7 @@
       <div class="roster-version-bar">
         <div class="roster-version-left">
           <span class="roster-version-label">📅 기준 명단</span>
-          <select id="memberVersionSelect" class="select-input" style="width:auto;min-width:220px;height:38px;"></select>
+          <select id="memberVersionSelect" class="select-input roster-version-select"></select>
         </div>
         <div class="roster-version-actions">
           <button id="saveSnapshotBtn" class="btn btn-outline btn-sm" type="button">현재 명단 날짜 저장</button>
@@ -563,6 +577,62 @@
               </div>
             </div>
             <div id="attGrid" class="att-grid"></div>
+          </div>
+        </div>
+
+        <!-- AI 회의록 자동 작성 (음성 녹음 + 음성 파일 + 첨부 사진) -->
+        <div class="ai-minutes-card">
+          <div class="ai-minutes-head">
+            <div>
+              <div class="ai-minutes-title">✨ AI 회의록 자동 작성</div>
+              <div class="ai-minutes-sub">음성 녹음 · 음성 파일 · 아래 첨부 사진으로 초안을 자동으로 정리해 드려요.</div>
+            </div>
+            <button id="toggleMtgAiSettingsBtn" class="btn btn-outline btn-sm" type="button">AI 키 설정</button>
+          </div>
+
+          <div id="mtgAiSettingsBox" class="ocr-settings-box" style="display:none;margin-top:10px;margin-bottom:0;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--pine-deep);margin-bottom:4px;">Gemini API 키 (명단 사진 인식과 공용)</div>
+            <p class="form-hint" style="margin:0 0 8px;">한 번만 저장하면 명단 인식과 회의록 자동 작성에 모두 사용됩니다.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="mtgGeminiKeyInput" class="text-input" type="password" style="flex:1;min-width:160px;height:38px;" placeholder="AIza... (비워두고 저장하면 해제)" />
+              <button id="mtgSaveGeminiKeyBtn" class="btn btn-primary btn-sm" type="button">키 저장</button>
+            </div>
+            <div id="mtgGeminiKeyStatus" class="form-hint" style="margin-top:6px;"></div>
+          </div>
+
+          <div class="ai-audio-bar">
+            <button id="mtgRecordBtn" class="btn btn-danger btn-sm" type="button">
+              <span class="rec-dot"></span><span id="mtgRecordLabel">음성 녹음 시작</span>
+            </button>
+            <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+              <span>🎵 음성 파일 첨부</span>
+              <input id="mtgAudioInput" type="file" accept="audio/*" style="display:none;" />
+            </label>
+            <span id="mtgRecordTimer" class="rec-timer" style="display:none;">00:00</span>
+          </div>
+
+          <div id="mtgAudioPreviewBox" class="ai-audio-preview" style="display:none;">
+            <audio id="mtgAudioPlayer" controls preload="metadata"></audio>
+            <div class="ai-audio-meta">
+              <span id="mtgAudioName" class="ai-audio-name"></span>
+              <button id="mtgAudioClearBtn" class="btn btn-outline btn-sm" type="button">음성 삭제</button>
+            </div>
+          </div>
+
+          <input id="mtgAiHintInput" class="text-input" type="text" style="height:38px;margin-top:8px;" placeholder="추가 메모 (선택 · 예: 다음 주 바자회 역할 분담 위주로 정리)" />
+
+          <div class="ai-generate-row">
+            <button id="mtgAiGenerateBtn" class="btn btn-primary" type="button" style="flex:1;">
+              ✨ AI로 회의록 초안 작성하기
+            </button>
+          </div>
+
+          <div id="mtgAiTranscriptWrap" style="display:none;margin-top:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <button id="mtgAiTranscriptToggleBtn" class="btn btn-link" type="button">▸ 인식 원문 / 녹취 요약 보기</button>
+              <button id="mtgApplyMentionedBtn" class="btn btn-gold btn-sm" type="button" style="display:none;"></button>
+            </div>
+            <pre id="mtgAiTranscriptBox" class="ocr-raw-box" style="display:none;margin-bottom:0;"></pre>
           </div>
         </div>
 
