@@ -1893,31 +1893,65 @@
     .stat-value { font-size: 21px; }
   }
 
-  /* Print Styles */
+  /* Print Styles (fixes mobile clipping & hidden meetingModal overlap) */
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
   @media print {
-    body { background: #FFFFFF !important; }
-    .app-shell, .mobile-nav, .snow-layer, .toast, .loading-overlay, .lightbox,
-    .modal-header, .modal-footer, .no-print {
+    html, body {
+      background: #FFFFFF !important;
+      overflow: visible !important;
+      height: auto !important;
+      min-height: 0 !important;
+    }
+    .app-shell,
+    .mobile-nav,
+    .snow-layer,
+    .toast,
+    .loading-overlay,
+    .lightbox,
+    #authOverlay,
+    .modal-backdrop:not(#printModal),
+    .modal-header,
+    .modal-footer,
+    .no-print {
       display: none !important;
     }
     #printModal {
       position: static !important;
+      inset: auto !important;
       display: block !important;
       background: #FFFFFF !important;
       padding: 0 !important;
+      overflow: visible !important;
     }
-    #printModal .modal {
+    #printModal .modal,
+    #printModal .modal.wide {
+      display: block !important;
+      width: 100% !important;
       max-width: 100% !important;
       max-height: none !important;
+      height: auto !important;
       box-shadow: none !important;
       border: none !important;
+      border-radius: 0 !important;
+      overflow: visible !important;
+      animation: none !important;
+      transform: none !important;
     }
     #printModal .modal-body {
+      display: block !important;
       padding: 0 !important;
       overflow: visible !important;
     }
     .print-doc {
       border: none !important;
       padding: 0 !important;
+      border-radius: 0 !important;
+    }
+    .print-table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
   }

@@ -41,6 +41,7 @@
       recordingTimerId: null,
       recordingSeconds: 0,
       lastAiMentionedIds: [],
+      activePrintPayload: null,
     };
 
     function $(id) {
@@ -804,6 +805,23 @@
         );
       }).join('');
       $('printModalTitle').textContent = '명단 인쇄 / PDF 미리보기';
+      state.activePrintPayload = {
+        fileName: '한나여전도회_명단_' + (snap ? snap.effectiveDate : todayStr()),
+        title: '신창제일교회 한나여전도회 명단',
+        subtitle: subLabel,
+        tableHeader: ['번호', '이름', '직책', '연락처', '생년월일', '비고'],
+        rows: list.map(function (m, idx) {
+          return [
+            String(idx + 1),
+            m.name || '',
+            m.role || '일반회원',
+            m.phone || '-',
+            m.birthDate ? formatBirthDateKr(m.birthDate) : '-',
+            m.note || '',
+          ];
+        }),
+        photoFileIds: [],
+      };
       $('printDoc').innerHTML =
         '<h1 class="serif">신창제일교회 한나여전도회 명단</h1>' +
         '<div class="print-sub">' + esc(subLabel) + '</div>' +
@@ -1823,6 +1841,37 @@
         if (a.status === '출석') presentNames.push(mem.name);
         if (a.status === '결석') absentNames.push(mem.name);
       });
+      const attText =
+        '출석 ' + presentNames.length + '명' + (presentNames.length ? ' (' + presentNames.join(', ') + ')' : '') +
+        ' / 결석 ' + absentNames.length + '명' + (absentNames.length ? ' (' + absentNames.join(', ') + ')' : '');
+      const photoIds = Array.isArray(m.photos) ? m.photos.filter(Boolean) : [];
+
+      state.activePrintPayload = {
+        fileName: '회의록_' + (m.date || todayStr()) + '_' + (m.title || '기록'),
+        title: '신창제일교회 한나여전도회 회의록',
+        subtitle: '2027년 서기 공식 기록 · ' + (formatDateKr(m.date) || ''),
+        rows: [
+          ['회의 날짜', formatDateKr(m.date) || '-'],
+          ['회의 제목', m.title || '-'],
+          ['출석 현황', attText],
+          ['안건', m.agenda || '-'],
+          ['회의 내용', m.content || '-'],
+          ['결정사항', m.decisions || '-'],
+        ],
+        photoFileIds: photoIds,
+      };
+
+      const photosHtml = photoIds.length
+        ? '<div style="margin-top:16px;"><div style="font-size:13px;font-weight:700;color:#1E4331;margin-bottom:8px;">첨부 사진 (' + photoIds.length + '장)</div>' +
+            photoIds.map(function (fid) {
+              const cached = state.photoCache[fid];
+              return cached
+                ? '<div style="margin-bottom:10px;text-align:center;"><img src="' + cached.dataUrl + '" style="max-width:100%;max-height:360px;border:1px solid #DDD;border-radius:6px;" /></div>'
+                : '<div style="font-size:12px;color:#777;margin-bottom:6px;">(미리보기 사진 로딩 중 · <b>PDF 파일 저장</b> 시 구글 드라이브에서 자동 포함됩니다)</div>';
+            }).join('') +
+          '</div>'
+        : '';
+
       $('printModalTitle').textContent = '회의록 인쇄 / PDF 미리보기';
       $('printDoc').innerHTML =
         '<h1 class="serif">신창제일교회 한나여전도회 회의록</h1>' +
@@ -1830,12 +1879,12 @@
         '<table class="print-table">' +
           '<tr><th>회의 날짜</th><td>' + esc(formatDateKr(m.date) || '-') + '</td></tr>' +
           '<tr><th>회의 제목</th><td>' + esc(m.title || '-') + '</td></tr>' +
-          '<tr><th>출석 현황</th><td>출석 ' + presentNames.length + '명' + (presentNames.length ? ' (' + esc(presentNames.join(', ')) + ')' : '') +
-            ' / 결석 ' + absentNames.length + '명' + (absentNames.length ? ' (' + esc(absentNames.join(', ')) + ')' : '') + '</td></tr>' +
+          '<tr><th>출석 현황</th><td>' + esc(attText) + '</td></tr>' +
           '<tr><th>안건</th><td><p class="print-section-text">' + esc(m.agenda || '-') + '</p></td></tr>' +
           '<tr><th>회의 내용</th><td><p class="print-section-text">' + esc(m.content || '-') + '</p></td></tr>' +
           '<tr><th>결정사항</th><td><p class="print-section-text">' + esc(m.decisions || '-') + '</p></td></tr>' +
-        '</table>';
+        '</table>' +
+        photosHtml;
       openModal('printModal');
     }
 
@@ -2021,6 +2070,17 @@
 
     function openPlansPrint() {
       $('printModalTitle').textContent = '2027 사업계획 인쇄 / PDF 미리보기';
+      state.activePrintPayload = {
+        fileName: '한나여전도회_2027_사업계획',
+        title: '2027년 신창제일교회 한나여전도회 사업계획',
+        subtitle: '서기 공식 기록 (총 ' + state.plans.length + '건)',
+        tableHeader: ['시기 / 날짜', '사업명', '내용 / 메모', '상태'],
+        rows: state.plans.map(function (p) {
+          const period = p.date ? formatDateKr(p.date) : (p.yearMonth ? p.yearMonth.replace('-', '년 ') + '월' : '-');
+          return [period, p.title || '', p.description || '-', p.status || '예정'];
+        }),
+        photoFileIds: [],
+      };
       const rows = state.plans.map(function (p) {
         const period = p.date ? formatDateKr(p.date) : (p.yearMonth ? p.yearMonth.replace('-', '년 ') + '월' : '-');
         return (
@@ -2543,7 +2603,8 @@
       $('lightbox').addEventListener('click', function (e) {
         if (e.target === $('lightbox')) $('lightbox').classList.remove('open');
       });
-      $('doPrintBtn').addEventListener('click', function () { window.print(); });
+      $('downloadPdfBtn').addEventListener('click', handleDownloadPdf);
+      $('doPrintBtn').addEventListener('click', handleDoPrint);
 
       // Auth & PWA controls
       $('authSaveApiBtn').addEventListener('click', handleSaveApiUrl);
@@ -2569,6 +2630,97 @@
           openModal('installGuideModal');
         }
       });
+    }
+
+    /* ==================== Real PDF Download & Safe Print ==================== */
+    function base64ToBlob_(base64, mimeType) {
+      const binStr = atob(base64);
+      const len = binStr.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
+      return new Blob([bytes], { type: mimeType || 'application/pdf' });
+    }
+
+    async function handleDownloadPdf() {
+      if (!state.activePrintPayload) {
+        showToast('저장할 문서가 없습니다.');
+        return;
+      }
+      setLoading(true, '공식 A4 PDF 파일을 생성하고 있습니다...');
+      try {
+        const res = await gasCall('exportDocumentPdf', state.activePrintPayload);
+        if (!res || !res.base64Pdf) throw new Error('PDF 데이터가 비어 있습니다.');
+        const fileName = res.fileName || '한나여전도회_기록.pdf';
+        const blob = base64ToBlob_(res.base64Pdf, res.mimeType || 'application/pdf');
+
+        // 모바일 공유 시트(아이폰 등) 지원 시 우선 공유/파일 저장 선택 가능
+        if (
+          /iPhone|iPad|iPod/i.test(navigator.userAgent) &&
+          navigator.canShare &&
+          typeof File !== 'undefined'
+        ) {
+          const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+          if (navigator.canShare({ files: [pdfFile] })) {
+            setLoading(false);
+            await navigator.share({ files: [pdfFile], title: fileName });
+            showToast('PDF 파일을 공유/저장 창으로 열었어요!');
+            return;
+          }
+        }
+
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = fileName;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 10000);
+        showToast('PDF 파일 저장 완료! (' + fileName + ')');
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        showToast('PDF 저장 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function handleDoPrint() {
+      const printHtml = $('printDoc').innerHTML;
+      // Google Apps Script iframe 안에서는 window.print()가 막히거나 잘릴 수 있어 새 창으로 안전하게 인쇄
+      if (isGasEnv()) {
+        const w = window.open('', '_blank');
+        if (w) {
+          w.document.open();
+          w.document.write(
+            '<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>' +
+              esc($('printModalTitle').textContent || '인쇄') +
+              '</title><style>' +
+              'body{font-family:"Noto Sans KR","Malgun Gothic",sans-serif;padding:24px;color:#1a1a1a;line-height:1.65;}' +
+              'h1{font-size:20px;color:#1E4331;text-align:center;margin:0 0 4px;}' +
+              '.print-sub{text-align:center;font-size:12px;color:#5c544b;margin-bottom:16px;padding-bottom:10px;border-bottom:2px solid #1E4331;}' +
+              '.print-table{width:100%;border-collapse:collapse;font-size:13px;}' +
+              '.print-table th,.print-table td{border:1px solid #c8bfb0;padding:8px 10px;text-align:left;vertical-align:top;}' +
+              '.print-table th{background:#f4efe6;color:#1E4331;font-weight:700;width:110px;}' +
+              '.print-section-text{white-space:pre-wrap;margin:0;}' +
+              'tr{break-inside:avoid;page-break-inside:avoid;}' +
+              '@page{size:A4;margin:14mm;}' +
+              '</style></head><body>' +
+              printHtml +
+              '<script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>'
+          );
+          w.document.close();
+          return;
+        }
+      }
+      // 임시로 body overflow 해제 후 깔끔하게 인쇄
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'visible';
+      window.print();
+      setTimeout(function () {
+        document.body.style.overflow = prevOverflow;
+      }, 400);
     }
 
     document.addEventListener('DOMContentLoaded', function () {
