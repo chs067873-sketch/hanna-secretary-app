@@ -1,0 +1,2237 @@
+(function () {
+    'use strict';
+
+    const ROLE_ORDER = {
+      '회장': 1,
+      '부회장': 2,
+      '총무': 3,
+      '회계': 4,
+      '서기': 5,
+      '임원': 6,
+      '일반회원': 99,
+    };
+
+    const state = {
+      meta: null,
+      members: [],
+      memberSnapshots: [],
+      selectedSnapshotId: 'CURRENT',
+      meetings: [],
+      attendance: [],
+      plans: [],
+      budgets: [],
+      currentTab: 'home',
+      planViewMode: 'list',
+      calYear: 2027,
+      calMonth: 1, // 1..12
+      photoCache: {}, // fileId -> { dataUrl, driveUrl, name }
+      // Active modal draft states
+      activeMeetingPhotos: [],
+      activeAttendanceMap: {}, // memberId -> '출석' | '결석'
+      activeBudgetPhotos: [],
+      snowOn: false,
+      ocrRows: [],
+      ocrRawText: '',
+      ocrMode: 'add', // 'add' | 'replace'
+      ocrSettings: { hasGeminiKey: false, hasDriveService: true },
+    };
+
+    function $(id) {
+      return document.getElementById(id);
+    }
+
+    function esc(str) {
+      return String(str === null || str === undefined ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    const STORAGE_KEYS = {
+      API_URL: 'hanna_2027_api_url',
+      TOKEN: 'hanna_2027_session_token',
+    };
+
+    let deferredInstallPrompt = null;
+
+    function isGasEnv() {
+      return typeof google !== 'undefined' && Boolean(google.script && google.script.run);
+    }
+
+    function getApiUrl() {
+      try { return localStorage.getItem(STORAGE_KEYS.API_URL) || ''; } catch (e) { return ''; }
+    }
+
+    function setApiUrl(url) {
+      try {
+        if (url) localStorage.setItem(STORAGE_KEYS.API_URL, url.trim());
+        else localStorage.removeItem(STORAGE_KEYS.API_URL);
+      } catch (e) {}
+    }
+
+    function getSessionToken() {
+      try { return localStorage.getItem(STORAGE_KEYS.TOKEN) || ''; } catch (e) { return ''; }
+    }
+
+    function setSessionToken(tok) {
+      try {
+        if (tok) localStorage.setItem(STORAGE_KEYS.TOKEN, tok);
+        else localStorage.removeItem(STORAGE_KEYS.TOKEN);
+      } catch (e) {}
+    }
+
+    function captureApiParamFromUrl() {
+      if (isGasEnv()) return;
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const apiParam = (params.get('api') || '').trim();
+        if (apiParam && /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/.test(apiParam)) {
+          setApiUrl(apiParam);
+          params.delete('api');
+          const nextSearch = params.toString();
+          const cleanUrl = window.location.pathname + (nextSearch ? '?' + nextSearch : '') + window.location.hash;
+          window.history.replaceState({}, document.title, cleanUrl);
+        }
+      } catch (e) {}
+    }
+
+    function rawRpc(action, args, token) {
+      return new Promise(function (resolve, reject) {
+        if (isGasEnv()) {
+          google.script.run
+            .withSuccessHandler(function (resp) {
+              if (resp && resp.ok === false) {
+                const err = new Error(resp.error || '요청을 처리하지 못했습니다.');
+                err.code = resp.code || '';
+                reject(err);
+              } else {
+                resolve(resp && Object.prototype.hasOwnProperty.call(resp, 'result') ? resp.result : resp);
+              }
+            })
+            .withFailureHandler(function (err) {
+              reject(err instanceof Error ? err : new Error(String(err && err.message ? err.message : err)));
+            })
+            .rpc(action, args || [], token || '');
+          return;
+        }
+
+        const apiUrl = getApiUrl();
+        if (!apiUrl) {
+          const err = new Error('구글 스크립트 연결 주소가 필요합니다.');
+          err.code = 'NO_API_URL';
+          reject(err);
+          return;
+        }
+
+        fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: action, args: args || [], token: token || '' }),
+          redirect: 'follow',
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (resp) {
+            if (!resp || resp.ok === false) {
+              const err = new Error((resp && resp.error) || '서버 요청에 실패했습니다.');
+              err.code = (resp && resp.code) || '';
+              reject(err);
+              return;
+            }
+            resolve(resp.result);
+          })
+          .catch(function (fetchErr) {
+            reject(new Error('서버 연결을 확인해 주세요. (' + (fetchErr.message || fetchErr) + ')'));
+          });
+      });
+    }
+
+    function gasCall(fnName) {
+      const args = Array.prototype.slice.call(arguments, 1);
+      return rawRpc(fnName, args, getSessionToken()).catch(function (err) {
+        if (err && (err.code === 'AUTH_REQUIRED' || err.code === 'AUTH_NOT_SET')) {
+          setSessionToken('');
+          showAuthScreen(err.code === 'AUTH_NOT_SET' ? 'setup' : 'login', err.message);
+        }
+        throw err;
+      });
+    }
+
+    function showAuthScreen(mode, errMsg) {
+      const overlay = $('authOverlay');
+      const sub = $('authSubtitle');
+      const errBox = $('authErrorMsg');
+      $('authApiSection').style.display = mode === 'api' ? 'block' : 'none';
+      $('authSetupSection').style.display = mode === 'setup' ? 'block' : 'none';
+      $('authLoginSection').style.display = mode === 'login' ? 'block' : 'none';
+      $('authResetApiBtn').style.display = !isGasEnv() && mode !== 'api' ? 'inline-flex' : 'none';
+
+      if (mode === 'api') {
+        sub.textContent = '구글 스크립트 웹앱 주소를 한 번만 연결해 주세요.';
+        $('authApiUrlInput').value = getApiUrl();
+      } else if (mode === 'setup') {
+        sub.textContent = '처음 시작하시네요! 앞으로 사용할 앱 비밀번호를 만들어 주세요.';
+        $('authNewPassInput').value = '';
+        $('authNewPassConfirm').value = '';
+      } else {
+        sub.textContent = '안전한 보관을 위해 비밀번호로 잠겨 있습니다.';
+        $('authLoginPassInput').value = '';
+      }
+
+      if (errMsg) {
+        errBox.textContent = errMsg;
+        errBox.style.display = 'block';
+      } else {
+        errBox.style.display = 'none';
+      }
+      setLoading(false);
+      overlay.style.display = 'flex';
+    }
+
+    function hideAuthScreen() {
+      $('authOverlay').style.display = 'none';
+      $('authErrorMsg').style.display = 'none';
+    }
+
+    async function bootstrapApp() {
+      captureApiParamFromUrl();
+
+      if (!isGasEnv() && !getApiUrl()) {
+        showAuthScreen('api', '');
+        return;
+      }
+
+      setLoading(true, '연결 상태를 확인하고 있습니다...');
+      try {
+        const tok = getSessionToken();
+        const status = await rawRpc('ping', [], tok);
+        if (!status || !status.hasPasscode) {
+          showAuthScreen('setup', '');
+          return;
+        }
+        if (!status.validSession) {
+          setSessionToken('');
+          showAuthScreen('login', '');
+          return;
+        }
+        hideAuthScreen();
+        await loadAllData();
+      } catch (err) {
+        if (!isGasEnv()) {
+          showAuthScreen('api', err.message || '연결을 확인해 주세요.');
+        } else {
+          showAuthScreen('login', err.message || '연결을 확인해 주세요.');
+        }
+      }
+    }
+
+    async function handleSaveApiUrl() {
+      const url = ($('authApiUrlInput').value || '').trim();
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/.test(url)) {
+        showAuthScreen('api', '올바른 Google Apps Script 웹앱(/exec) 주소를 입력해 주세요.');
+        return;
+      }
+      setApiUrl(url);
+      setSessionToken('');
+      await bootstrapApp();
+    }
+
+    async function handleSetupPasscode() {
+      const p1 = ($('authNewPassInput').value || '').trim();
+      const p2 = ($('authNewPassConfirm').value || '').trim();
+      if (p1.length < 4) {
+        showAuthScreen('setup', '비밀번호는 4자리 이상 입력해 주세요.');
+        return;
+      }
+      if (p1 !== p2) {
+        showAuthScreen('setup', '비밀번호 확인이 일치하지 않습니다.');
+        return;
+      }
+      setLoading(true, '비밀번호를 안전하게 설정 중입니다...');
+      try {
+        const res = await rawRpc('setupPasscode', [p1], '');
+        if (res && res.token) {
+          setSessionToken(res.token);
+          hideAuthScreen();
+          showToast('비밀번호 설정이 완료되었어요!');
+          await loadAllData();
+        }
+      } catch (err) {
+        showAuthScreen('setup', err.message);
+      }
+    }
+
+    async function handleLoginPasscode() {
+      const pass = ($('authLoginPassInput').value || '').trim();
+      if (!pass) {
+        showAuthScreen('login', '비밀번호를 입력해 주세요.');
+        return;
+      }
+      setLoading(true, '잠금을 해제하고 있습니다...');
+      try {
+        const res = await rawRpc('login', [pass], '');
+        if (res && res.token) {
+          setSessionToken(res.token);
+          hideAuthScreen();
+          await loadAllData();
+        }
+      } catch (err) {
+        showAuthScreen('login', err.message || '비밀번호가 일치하지 않습니다.');
+      }
+    }
+
+    async function handleLockApp() {
+      if (!confirm('앱을 잠그고 로그아웃할까요?')) return;
+      const tok = getSessionToken();
+      setSessionToken('');
+      try { if (tok) await rawRpc('logout', [], tok); } catch (e) {}
+      showAuthScreen('login', '');
+    }
+
+    function initPwaSupport() {
+      if (isGasEnv()) return;
+      const installBtn = $('installAppBtn');
+      const isStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
+
+      if (!isStandalone) {
+        installBtn.style.display = 'inline-flex';
+      }
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (!isStandalone) installBtn.style.display = 'inline-flex';
+      });
+
+      window.addEventListener('appinstalled', function () {
+        deferredInstallPrompt = null;
+        installBtn.style.display = 'none';
+        showToast('홈 화면에 앱이 설치되었어요!');
+      });
+
+      if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
+      }
+    }
+
+    function todayStr() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = ('0' + (now.getMonth() + 1)).slice(-2);
+      const d = ('0' + now.getDate()).slice(-2);
+      return y + '-' + m + '-' + d;
+    }
+
+    function formatDateKr(dateStr) {
+      if (!dateStr) return '';
+      const parts = dateStr.split('-');
+      if (parts.length !== 3) return dateStr;
+      return parts[0] + '.' + parts[1] + '.' + parts[2];
+    }
+
+    function normalizeBirthDateClient(raw) {
+      if (!raw) return '';
+      const s = String(raw).trim();
+      if (!s) return '';
+      const fullM = s.match(/^(19\d{2}|20\d{2})[-./년\s]+(\d{1,2})[-./월\s]+(\d{1,2})일?$/);
+      if (fullM && Number(fullM[2]) >= 1 && Number(fullM[2]) <= 12 && Number(fullM[3]) >= 1 && Number(fullM[3]) <= 31) {
+        return fullM[1] + '-' + ('0' + fullM[2]).slice(-2) + '-' + ('0' + fullM[3]).slice(-2);
+      }
+      const ymM = s.match(/^(19\d{2}|20\d{2})[-./년\s]+(\d{1,2})월?$/);
+      if (ymM && Number(ymM[2]) >= 1 && Number(ymM[2]) <= 12) {
+        return ymM[1] + '-' + ('0' + ymM[2]).slice(-2);
+      }
+      const y4M = s.match(/^(19\d{2}|20\d{2})(?:년생|년)?$/);
+      if (y4M) return y4M[1];
+      const y2M = s.match(/^(?:'|’)?(\d{2})(?:년생|년)?$/);
+      if (y2M) {
+        const yy = Number(y2M[1]);
+        return String(yy >= 25 ? 1900 + yy : 2000 + yy);
+      }
+      const digits = s.replace(/[^0-9]/g, '');
+      if (digits.length === 8 && /^(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(digits)) {
+        return digits.slice(0, 4) + '-' + digits.slice(4, 6) + '-' + digits.slice(6, 8);
+      }
+      if (digits.length === 6 && /^(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(digits.slice(2))) {
+        const yy6 = Number(digits.slice(0, 2));
+        return (yy6 >= 25 ? 1900 + yy6 : 2000 + yy6) + '-' + digits.slice(2, 4) + '-' + digits.slice(4, 6);
+      }
+      if (digits.length === 4 && /^(19|20)\d{2}$/.test(digits)) return digits;
+      return s;
+    }
+
+    function formatBirthDateKr(val) {
+      if (!val) return '';
+      const s = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s.replace(/-/g, '.');
+      if (/^\d{4}-\d{2}$/.test(s)) return s.replace('-', '.') + '월';
+      if (/^\d{4}$/.test(s)) return s + '년생';
+      return s;
+    }
+
+    function isExecutive(role) {
+      return role && role !== '일반회원';
+    }
+
+    function sortMembers(list) {
+      return list.slice().sort(function (a, b) {
+        const ra = ROLE_ORDER[a.role] || 50;
+        const rb = ROLE_ORDER[b.role] || 50;
+        if (ra !== rb) return ra - rb;
+        return (a.name || '').localeCompare(b.name || '', 'ko');
+      });
+    }
+
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(function () {
+        el.classList.remove('show');
+      }, 2400);
+    }
+
+    function setLoading(show, msg) {
+      const el = $('loadingOverlay');
+      if (msg) {
+        const label = el.querySelector('.serif');
+        if (label) label.textContent = msg;
+      }
+      if (show) el.classList.remove('hidden');
+      else el.classList.add('hidden');
+    }
+
+    function openModal(id) {
+      $(id).classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeModal(id) {
+      $(id).classList.remove('open');
+      if (!document.querySelector('.modal-backdrop.open')) {
+        document.body.style.overflow = '';
+      }
+    }
+
+    /* ==================== Snowfall Toggle ==================== */
+    function initSnow() {
+      const layer = $('snowLayer');
+      const glyphs = ['❄', '✦', '•', '✧'];
+      let html = '';
+      for (let i = 0; i < 14; i++) {
+        const left = Math.round((i * 7.3 + 3) % 98);
+        const dur = (11 + (i % 5) * 2.5).toFixed(1);
+        const delay = (-(i * 1.3)).toFixed(1);
+        const size = 10 + (i % 4) * 3;
+        html +=
+          '<span class="snowflake" style="left:' +
+          left +
+          '%;animation-duration:' +
+          dur +
+          's;animation-delay:' +
+          delay +
+          's;font-size:' +
+          size +
+          'px;">' +
+          glyphs[i % glyphs.length] +
+          '</span>';
+      }
+      layer.innerHTML = html;
+
+      $('snowToggleBtn').addEventListener('click', function () {
+        state.snowOn = !state.snowOn;
+        layer.classList.toggle('active', state.snowOn);
+        $('snowToggleBtn').classList.toggle('active', state.snowOn);
+      });
+    }
+
+    /* ==================== Navigation ==================== */
+    function switchTab(tab) {
+      state.currentTab = tab;
+      document.querySelectorAll('.nav-tab, .mobile-nav-btn').forEach(function (btn) {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      document.querySelectorAll('.view-section').forEach(function (sec) {
+        sec.classList.toggle('active', sec.id === 'view-' + tab);
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      renderAll();
+    }
+
+    /* ==================== Initial Load ==================== */
+    async function loadAllData() {
+      setLoading(true, '기록 수첩을 불러오는 중입니다...');
+      try {
+        const data = await gasCall('getAppData');
+        state.meta = data.meta || null;
+        state.members = Array.isArray(data.members) ? data.members : [];
+        state.memberSnapshots = Array.isArray(data.memberSnapshots) ? data.memberSnapshots : [];
+        if (
+          state.selectedSnapshotId !== 'CURRENT' &&
+          !state.memberSnapshots.some(function (s) { return s.id === state.selectedSnapshotId; })
+        ) {
+          state.selectedSnapshotId = 'CURRENT';
+        }
+        state.meetings = Array.isArray(data.meetings) ? data.meetings : [];
+        state.attendance = Array.isArray(data.attendance) ? data.attendance : [];
+        state.plans = Array.isArray(data.plans) ? data.plans : [];
+        state.budgets = Array.isArray(data.budgets) ? data.budgets : [];
+
+        if (state.meta && state.meta.spreadsheetUrl) {
+          const sBtn = $('sheetLinkBtn');
+          sBtn.href = state.meta.spreadsheetUrl;
+          sBtn.style.display = 'inline-flex';
+        }
+        if (state.meta && state.meta.driveRootUrl) {
+          const dBtn = $('driveLinkBtn');
+          dBtn.href = state.meta.driveRootUrl;
+          dBtn.style.display = 'inline-flex';
+        }
+
+        renderAll();
+      } catch (err) {
+        showToast('불러오기 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderAll() {
+      renderHome();
+      renderMeetings();
+      renderMembers();
+      renderPlans();
+      renderBudgets();
+    }
+
+    /* ==================== Home View ==================== */
+    function getMeetingAttSummary(meetingId) {
+      const rows = state.attendance.filter(function (a) { return a.meetingId === meetingId; });
+      const present = rows.filter(function (a) { return a.status === '출석'; }).length;
+      const absent = rows.filter(function (a) { return a.status === '결석'; }).length;
+      return { present: present, absent: absent, total: present + absent, rows: rows };
+    }
+
+    function renderHome() {
+      $('statMembers').textContent = state.members.length;
+      $('statMeetings').textContent = state.meetings.length;
+      $('statPlans').textContent = state.plans.length;
+      $('statBudgets').textContent = state.budgets.length;
+
+      // Recent meetings
+      const recentWrap = $('homeRecentMeetings');
+      const recent = state.meetings.slice(0, 3);
+      if (recent.length === 0) {
+        recentWrap.innerHTML = '<div class="empty-state"><div class="emoji">✦</div>아직 기록된 회의록이 없습니다.</div>';
+      } else {
+        recentWrap.innerHTML = recent.map(function (m) {
+          const att = getMeetingAttSummary(m.id);
+          return (
+            '<div class="record-card" data-open-meeting="' + esc(m.id) + '">' +
+              '<div class="record-top">' +
+                '<div>' +
+                  '<div class="record-date">' + esc(formatDateKr(m.date)) + '</div>' +
+                  '<h4 class="record-title">' + esc(m.title) + '</h4>' +
+                '</div>' +
+                '<span class="badge badge-pine">출석 ' + att.present + '</span>' +
+              '</div>' +
+              (m.agenda ? '<p class="record-desc">' + esc(m.agenda) + '</p>' : '') +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      // Upcoming / in-progress plans
+      const upcomingWrap = $('homeUpcomingPlans');
+      const upcoming = state.plans
+        .filter(function (p) { return p.status !== '완료'; })
+        .slice(0, 3);
+      if (upcoming.length === 0) {
+        upcomingWrap.innerHTML = '<div class="empty-state"><div class="emoji">✦</div>예정·진행 중인 사업계획이 없습니다.</div>';
+      } else {
+        upcomingWrap.innerHTML = upcoming.map(function (p) {
+          const badgeClass = p.status === '진행' ? 'badge-gold' : 'badge-pine';
+          return (
+            '<div class="record-card" data-open-plan="' + esc(p.id) + '">' +
+              '<div class="record-top">' +
+                '<div>' +
+                  '<div class="record-date">' + esc(p.date ? formatDateKr(p.date) : (p.yearMonth || '').replace('-', '년 ') + '월') + '</div>' +
+                  '<h4 class="record-title">' + esc(p.title) + '</h4>' +
+                '</div>' +
+                '<span class="badge ' + badgeClass + '">' + esc(p.status || '예정') + '</span>' +
+              '</div>' +
+              (p.description ? '<p class="record-desc">' + esc(p.description) + '</p>' : '') +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      // Birthdays this month (생년월일이 정확히 있는 회원만 표시)
+      const currentMonth = ('0' + (new Date().getMonth() + 1)).slice(-2);
+      const bdays = state.members.filter(function (m) {
+        if (!m.birthDate) return false;
+        const parts = m.birthDate.split('-');
+        return parts.length === 3 && parts[1] === currentMonth;
+      });
+      const bCard = $('homeBirthdayCard');
+      if (bdays.length > 0) {
+        bCard.style.display = 'block';
+        $('homeBirthdayList').innerHTML = bdays.map(function (m) {
+          const day = (m.birthDate.split('-')[2] || '').replace(/^0/, '');
+          return '<span class="badge badge-gold">' + esc(m.name) + ' · ' + Number(currentMonth) + '월 ' + esc(day) + '일</span>';
+        }).join('');
+      } else {
+        bCard.style.display = 'none';
+      }
+    }
+
+    /* ==================== Members View & Date Versions ==================== */
+    function getActiveSnapshot() {
+      if (state.selectedSnapshotId === 'CURRENT') return null;
+      return state.memberSnapshots.find(function (s) { return s.id === state.selectedSnapshotId; }) || null;
+    }
+
+    function renderMemberVersionSelector() {
+      const sel = $('memberVersionSelect');
+      let html = '<option value="CURRENT">현재 명단 (최신 · ' + state.members.length + '명)</option>';
+      state.memberSnapshots.forEach(function (s) {
+        const srcTag = s.sourceType === 'photo' ? '📷 ' : '';
+        html +=
+          '<option value="' +
+          esc(s.id) +
+          '">' +
+          esc(formatDateKr(s.effectiveDate)) +
+          ' · ' +
+          srcTag +
+          esc(s.title || '저장된 명단') +
+          ' (' +
+          (s.memberCount || (s.members ? s.members.length : 0)) +
+          '명)</option>';
+      });
+      sel.innerHTML = html;
+      sel.value = state.selectedSnapshotId;
+
+      const activeSnap = getActiveSnapshot();
+      const notice = $('snapshotNoticeBar');
+      if (activeSnap) {
+        notice.style.display = 'flex';
+        $('snapshotNoticeText').textContent =
+          '📅 ' +
+          formatDateKr(activeSnap.effectiveDate) +
+          ' 기준 명단 (' +
+          (activeSnap.title || '') +
+          ' · ' +
+          (activeSnap.members ? activeSnap.members.length : 0) +
+          '명)을 보고 있습니다. (읽기 전용)';
+      } else {
+        notice.style.display = 'none';
+      }
+    }
+
+    function renderMembers() {
+      renderMemberVersionSelector();
+      const activeSnap = getActiveSnapshot();
+      const sourceMembers = activeSnap ? (activeSnap.members || []) : state.members;
+      const q = ($('memberSearch').value || '').trim().toLowerCase();
+      const roleFilter = $('memberRoleFilter').value;
+
+      const filtered = sortMembers(sourceMembers).filter(function (m) {
+        if (roleFilter === 'EXEC' && !isExecutive(m.role)) return false;
+        if (roleFilter === '일반회원' && m.role !== '일반회원') return false;
+        if (!q) return true;
+        return (
+          (m.name || '').toLowerCase().includes(q) ||
+          (m.phone || '').toLowerCase().includes(q) ||
+          (m.role || '').toLowerCase().includes(q)
+        );
+      });
+
+      const wrap = $('membersList');
+      if (filtered.length === 0) {
+        wrap.innerHTML =
+          '<div class="empty-state" style="grid-column:1/-1;">' +
+          '<div class="emoji">✦</div>등록된 회원이 없거나 검색 결과가 없습니다.<br/>오른쪽 위 <b>+ 회원 추가</b> 또는 <b>📷 사진으로 추가·업데이트</b> 버튼으로 명단을 입력해 보세요.</div>';
+        return;
+      }
+
+      wrap.innerHTML = filtered.map(function (m) {
+        const exec = isExecutive(m.role);
+        const initial = (m.name || '?').slice(0, 1);
+        const callHref = m.phone ? 'tel:' + m.phone.replace(/[^0-9+]/g, '') : '';
+        return (
+          '<div class="member-card" data-open-member="' + esc(m.id || '') + '"' + (activeSnap ? ' data-readonly="1"' : '') + '>' +
+            '<div class="member-avatar ' + (exec ? 'exec' : '') + '">' + esc(initial) + '</div>' +
+            '<div class="member-info">' +
+              '<div class="member-name-row">' +
+                '<span class="member-name">' + esc(m.name) + '</span>' +
+                '<span class="badge ' + (exec ? 'badge-gold' : 'badge-gray') + '">' + esc(m.role || '일반회원') + '</span>' +
+              '</div>' +
+              '<div class="member-detail">' +
+                (m.phone ? esc(m.phone) : '연락처 미등록') +
+                (m.birthDate ? ' · ' + esc(formatBirthDateKr(m.birthDate)) : '') +
+              '</div>' +
+            '</div>' +
+            (callHref
+              ? '<a class="call-chip" href="' + esc(callHref) + '" onclick="event.stopPropagation();" title="전화 걸기">📞</a>'
+              : '') +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    function openSnapshotModal() {
+      const t = todayStr();
+      $('snapDate').value = t;
+      $('snapTitle').value = t.slice(0, 4) + '년 ' + Number(t.slice(5, 7)) + '월 정기 명단';
+      $('snapNote').value = '';
+      $('snapPreviewHint').textContent = '현재 등록된 회원 ' + state.members.length + '명이 이 날짜 기준으로 기록에 남습니다.';
+      openModal('memberSnapshotModal');
+    }
+
+    async function handleSaveManualSnapshot() {
+      const effectiveDate = $('snapDate').value || todayStr();
+      const title = $('snapTitle').value.trim() || (formatDateKr(effectiveDate) + ' 기준 명단');
+      const note = $('snapNote').value.trim();
+      setLoading(true, '현재 명단을 날짜별로 기록하고 있습니다...');
+      try {
+        const res = await gasCall('saveCurrentMembersSnapshot', {
+          effectiveDate: effectiveDate,
+          title: title,
+          note: note,
+        });
+        if (res && res.snapshot) {
+          state.memberSnapshots.unshift(res.snapshot);
+          state.memberSnapshots.sort(function (a, b) {
+            return (b.effectiveDate || '').localeCompare(a.effectiveDate || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+          });
+        }
+        closeModal('memberSnapshotModal');
+        renderMembers();
+        showToast('기준 날짜 명단을 저장했어요!');
+      } catch (err) {
+        showToast('저장 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleRestoreSnapshot() {
+      const snap = getActiveSnapshot();
+      if (!snap) return;
+      if (!confirm(formatDateKr(snap.effectiveDate) + ' 기준 명단(' + (snap.members ? snap.members.length : 0) + '명)으로 현재 명단을 복원할까요?\n(복원 시점도 새 이력으로 저장되며 기존 출석 기록은 유지됩니다.)')) return;
+      setLoading(true, '명단을 복원하고 있습니다...');
+      try {
+        const t = todayStr();
+        const res = await gasCall('replaceMembersWithSnapshot', {
+          effectiveDate: t,
+          title: formatDateKr(snap.effectiveDate) + ' 명단에서 복원',
+          sourceType: 'restore',
+          note: snap.title || '',
+          members: snap.members || [],
+        });
+        if (res && Array.isArray(res.members)) state.members = res.members;
+        if (res && res.snapshot) {
+          state.memberSnapshots.unshift(res.snapshot);
+          state.memberSnapshots.sort(function (a, b) {
+            return (b.effectiveDate || '').localeCompare(a.effectiveDate || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+          });
+        }
+        state.selectedSnapshotId = 'CURRENT';
+        renderAll();
+        showToast('선택한 날짜의 명단으로 복원했어요!');
+      } catch (err) {
+        showToast('복원 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleDeleteSnapshot() {
+      const snap = getActiveSnapshot();
+      if (!snap) return;
+      if (!confirm('이 날짜의 저장 이력(' + formatDateKr(snap.effectiveDate) + ' · ' + (snap.title || '') + ')을 삭제할까요?\n(현재 명단에는 영향을 주지 않습니다.)')) return;
+      setLoading(true, '이력을 삭제하고 있습니다...');
+      try {
+        await gasCall('deleteMemberSnapshot', snap.id);
+        state.memberSnapshots = state.memberSnapshots.filter(function (s) { return s.id !== snap.id; });
+        state.selectedSnapshotId = 'CURRENT';
+        renderMembers();
+        showToast('저장 이력을 삭제했어요.');
+      } catch (err) {
+        showToast('삭제 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function openMembersPrint() {
+      const snap = getActiveSnapshot();
+      const list = sortMembers(snap ? (snap.members || []) : state.members);
+      const subLabel = snap
+        ? formatDateKr(snap.effectiveDate) + ' 기준 · ' + (snap.title || '') + ' (총 ' + list.length + '명)'
+        : '현재 명단 기준 (총 ' + list.length + '명)';
+      const rowsHtml = list.map(function (m, idx) {
+        return (
+          '<tr>' +
+            '<td style="width:48px;text-align:center;">' + (idx + 1) + '</td>' +
+            '<td style="width:100px;font-weight:700;">' + esc(m.name) + '</td>' +
+            '<td style="width:90px;">' + esc(m.role || '일반회원') + '</td>' +
+            '<td style="width:140px;">' + esc(m.phone || '-') + '</td>' +
+            '<td style="width:110px;">' + esc(m.birthDate ? formatBirthDateKr(m.birthDate) : '-') + '</td>' +
+            '<td>' + esc(m.note || '') + '</td>' +
+          '</tr>'
+        );
+      }).join('');
+      $('printModalTitle').textContent = '명단 인쇄 / PDF 미리보기';
+      $('printDoc').innerHTML =
+        '<h1 class="serif">신창제일교회 한나여전도회 명단</h1>' +
+        '<div class="print-sub">' + esc(subLabel) + '</div>' +
+        '<table class="print-table">' +
+          '<thead><tr><th style="width:48px;text-align:center;">번호</th><th>이름</th><th>직책</th><th>연락처</th><th>생년월일</th><th>비고</th></tr></thead>' +
+          '<tbody>' + (rowsHtml || '<tr><td colspan="6" style="text-align:center;color:#777;">등록된 회원이 없습니다.</td></tr>') + '</tbody>' +
+        '</table>';
+      openModal('printModal');
+    }
+
+    function openMemberModal(memberId) {
+      const m = memberId ? state.members.find(function (x) { return x.id === memberId; }) : null;
+      $('memberModalTitle').textContent = m ? '회원 정보 수정' : '회원 추가';
+      $('memId').value = m ? m.id : '';
+      $('memName').value = m ? (m.name || '') : '';
+      $('memRole').value = m ? (m.role || '일반회원') : '일반회원';
+      $('memPhone').value = m ? (m.phone || '') : '';
+      $('memBirthDate').value = m ? (m.birthDate || '') : '';
+      $('memNote').value = m ? (m.note || '') : '';
+      $('deleteMemberBtn').style.display = m ? 'inline-flex' : 'none';
+      openModal('memberModal');
+    }
+
+    async function handleSaveMember() {
+      const id = $('memId').value;
+      const existing = id ? state.members.find(function (x) { return x.id === id; }) : null;
+      const payload = {
+        id: id,
+        name: $('memName').value.trim(),
+        role: $('memRole').value,
+        phone: $('memPhone').value.trim(),
+        birthDate: normalizeBirthDateClient($('memBirthDate').value),
+        note: $('memNote').value.trim(),
+        createdAt: existing ? existing.createdAt : '',
+      };
+      if (!payload.name) {
+        showToast('이름을 입력해 주세요.');
+        return;
+      }
+      setLoading(true, '회원 정보를 저장하고 있습니다...');
+      try {
+        const saved = await gasCall('saveMember', payload);
+        const idx = state.members.findIndex(function (x) { return x.id === saved.id; });
+        if (idx >= 0) state.members[idx] = saved;
+        else state.members.push(saved);
+        closeModal('memberModal');
+        renderAll();
+        showToast('회원 정보를 저장했어요.');
+      } catch (err) {
+        showToast('저장 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleDeleteMember() {
+      const id = $('memId').value;
+      if (!id) return;
+      if (!confirm('이 회원을 명단에서 삭제할까요? (기존 출석 기록도 함께 정리됩니다)')) return;
+      setLoading(true, '삭제하는 중입니다...');
+      try {
+        await gasCall('deleteMember', id);
+        state.members = state.members.filter(function (x) { return x.id !== id; });
+        state.attendance = state.attendance.filter(function (a) { return a.memberId !== id; });
+        closeModal('memberModal');
+        renderAll();
+        showToast('회원을 삭제했어요.');
+      } catch (err) {
+        showToast('삭제 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    /* ==================== Member Photo Import (OCR) ==================== */
+    function normalizeDigits(str) {
+      return String(str || '').replace(/[^0-9]/g, '');
+    }
+
+    function detectDuplicateStatus(row, rowIndex) {
+      const name = (row.name || '').trim();
+      const digits = normalizeDigits(row.phone);
+      if (!name && !digits) return '';
+
+      for (let i = 0; i < state.members.length; i++) {
+        const m = state.members[i];
+        const mName = (m.name || '').trim();
+        const mDigits = normalizeDigits(m.phone);
+        if (name && digits && mName === name && mDigits === digits) return 'exact';
+      }
+      for (let i = 0; i < state.members.length; i++) {
+        const m = state.members[i];
+        const mName = (m.name || '').trim();
+        const mDigits = normalizeDigits(m.phone);
+        if ((name && mName === name) || (digits && mDigits && mDigits === digits)) return 'partial';
+      }
+      // 같은 배치 안 중복 확인
+      for (let j = 0; j < rowIndex; j++) {
+        const other = state.ocrRows[j];
+        if (!other) continue;
+        const oName = (other.name || '').trim();
+        const oDigits = normalizeDigits(other.phone);
+        if (name && digits && oName === name && oDigits === digits) return 'exact';
+        if (name && oName === name) return 'partial';
+      }
+      return '';
+    }
+
+    function updateOcrEngineUI() {
+      const badge = $('ocrEngineBadge');
+      const keyStatus = $('geminiKeyStatus');
+      if (state.ocrSettings.hasGeminiKey) {
+        badge.className = 'badge badge-gold';
+        badge.textContent = '✨ Gemini AI 정밀 인식 사용 중';
+        keyStatus.textContent = '현재 Gemini API 키가 저장되어 있습니다. (변경하려면 새 키 입력, 해제하려면 비우고 저장)';
+      } else if (state.ocrSettings.hasDriveService) {
+        badge.className = 'badge badge-pine';
+        badge.textContent = 'Google Drive 한국어 OCR (기본 · 무료)';
+        keyStatus.textContent = '현재 기본 Google Drive OCR을 사용 중입니다. (별도 키 없음)';
+      } else {
+        badge.className = 'badge badge-berry';
+        badge.textContent = 'Drive API(v3) 또는 Gemini 키 설정 필요';
+        keyStatus.textContent = 'Apps Script 편집기 [서비스 +]에서 Drive API v3를 추가하거나 Gemini API 키를 입력해 주세요.';
+      }
+    }
+
+    function setOcrMode(mode) {
+      state.ocrMode = mode === 'replace' ? 'replace' : 'add';
+      $('ocrModeAddBtn').classList.toggle('active', state.ocrMode === 'add');
+      $('ocrModeReplaceBtn').classList.toggle('active', state.ocrMode === 'replace');
+      $('ocrReplaceMeta').style.display = state.ocrMode === 'replace' ? 'block' : 'none';
+      $('ocrUncheckDupBtn').style.display = state.ocrMode === 'replace' ? 'none' : 'inline-flex';
+      if (state.ocrMode === 'replace' && !$('ocrEffectiveDate').value) {
+        const t = todayStr();
+        $('ocrEffectiveDate').value = t;
+        if (!$('ocrSnapshotTitle').value) {
+          $('ocrSnapshotTitle').value = t.slice(0, 4) + '년 ' + Number(t.slice(5, 7)) + '월 정기 명단';
+        }
+      }
+      renderOcrPreview();
+    }
+
+    function computeRosterDiffClient(selectedRows) {
+      const usedIds = {};
+      const byNamePhone = {};
+      const byNameList = {};
+
+      state.members.forEach(function (em) {
+        const n = (em.name || '').trim();
+        const p = normalizeDigits(em.phone);
+        if (n && p) byNamePhone[n + '|' + p] = em;
+        if (n) {
+          if (!byNameList[n]) byNameList[n] = [];
+          byNameList[n].push(em);
+        }
+      });
+
+      let added = 0;
+      let updated = 0;
+      let kept = 0;
+
+      selectedRows.forEach(function (inc) {
+        const name = (inc.name || '').trim();
+        if (!name) return;
+        const phone = (inc.phone || '').trim();
+        const pDigits = normalizeDigits(phone);
+        const birthDate = normalizeBirthDateClient(inc.birthDate || '');
+        const role = inc.role || '일반회원';
+
+        let matched = null;
+        if (pDigits && byNamePhone[name + '|' + pDigits] && !usedIds[byNamePhone[name + '|' + pDigits].id]) {
+          matched = byNamePhone[name + '|' + pDigits];
+        } else if (byNameList[name]) {
+          const avail = byNameList[name].filter(function (c) { return !usedIds[c.id]; });
+          if (avail.length === 1) matched = avail[0];
+        }
+
+        if (matched) {
+          usedIds[matched.id] = true;
+          const changed =
+            normalizeDigits(matched.phone) !== pDigits ||
+            normalizeBirthDateClient(matched.birthDate || '') !== birthDate ||
+            (matched.role || '일반회원') !== role;
+          if (changed) updated++;
+          else kept++;
+        } else {
+          added++;
+        }
+      });
+
+      const removedMembers = state.members.filter(function (em) { return !usedIds[em.id]; });
+      return { added: added, updated: updated, kept: kept, removedMembers: removedMembers };
+    }
+
+    function updateOcrDiffBanner() {
+      const box = $('ocrDiffSummary');
+      if (state.ocrMode !== 'replace') {
+        box.style.display = 'none';
+        return;
+      }
+      const selected = state.ocrRows.filter(function (r) { return r.checked && (r.name || '').trim(); });
+      const diff = computeRosterDiffClient(selected);
+      const removedNames = diff.removedMembers.map(function (m) { return m.name; });
+      box.style.display = 'flex';
+      box.innerHTML =
+        '<strong style="color:var(--pine-deep);margin-right:4px;">반영 예상:</strong>' +
+        '<span class="badge badge-pine">신규 ' + diff.added + '</span>' +
+        '<span class="badge badge-gold">수정 ' + diff.updated + '</span>' +
+        '<span class="badge badge-gray">유지 ' + diff.kept + '</span>' +
+        '<span class="badge badge-berry">제외 ' + diff.removedMembers.length + '</span>' +
+        (removedNames.length > 0
+          ? '<div class="ocr-diff-removed">제외 예정 회원: ' + esc(removedNames.join(', ')) + ' (이력에는 보관되며 출석 기록도 유지됩니다)</div>'
+          : '');
+    }
+
+    async function openMemberImportModal() {
+      $('ocrWarningBox').style.display = 'none';
+      $('ocrRawBox').style.display = 'none';
+      $('ocrSettingsBox').style.display = 'none';
+      const t = todayStr();
+      if (!$('ocrEffectiveDate').value) $('ocrEffectiveDate').value = t;
+      if (!$('ocrSnapshotTitle').value) {
+        $('ocrSnapshotTitle').value = t.slice(0, 4) + '년 ' + Number(t.slice(5, 7)) + '월 정기 명단';
+      }
+      setOcrMode(state.ocrMode);
+      openModal('memberImportModal');
+      try {
+        const settings = await gasCall('getOcrSettings');
+        state.ocrSettings = settings || state.ocrSettings;
+        updateOcrEngineUI();
+      } catch (err) {
+        // older deployment without getOcrSettings
+      }
+    }
+
+    async function handleSaveGeminiKey() {
+      const key = $('geminiApiKeyInput').value.trim();
+      setLoading(true, 'AI 인식 설정을 저장하고 있습니다...');
+      try {
+        const res = await gasCall('saveGeminiApiKey', key);
+        state.ocrSettings.hasGeminiKey = Boolean(res && res.hasGeminiKey);
+        $('geminiApiKeyInput').value = '';
+        updateOcrEngineUI();
+        showToast(res.hasGeminiKey ? 'Gemini AI 정밀 인식을 켰어요!' : '기본 Google Drive OCR로 전환했어요.');
+      } catch (err) {
+        showToast('설정 저장 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleMemberImportPhotos(fileList) {
+      const files = Array.prototype.slice.call(fileList || []);
+      if (!files.length) return;
+
+      $('ocrWarningBox').style.display = 'none';
+      const warnings = [];
+      const newRows = [];
+      const rawChunks = [];
+
+      setLoading(true, '사진에서 명단을 읽어오는 중입니다...');
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          setLoading(true, '사진 ' + (i + 1) + '/' + files.length + '장 인식 중...');
+          const compressed = await compressImageToBase64(f, 1800, 0.86);
+          const res = await gasCall('extractMembersFromPhoto', {
+            mimeType: compressed.mimeType,
+            base64Data: compressed.base64Data,
+          });
+          if (res && res.warning) warnings.push(res.warning);
+          if (res && res.rawText) {
+            rawChunks.push('[' + (f.name || '사진 ' + (i + 1)) + ']\n' + res.rawText);
+          }
+          const extracted = res && Array.isArray(res.members) ? res.members : [];
+          extracted.forEach(function (m) {
+            newRows.push({
+              checked: true,
+              name: m.name || '',
+              role: m.role || '일반회원',
+              phone: m.phone || '',
+              birthDate: m.birthDate || '',
+              note: m.note || '',
+            });
+          });
+        }
+
+        const startLen = state.ocrRows.length;
+        state.ocrRows = state.ocrRows.concat(newRows);
+        // '기존 명단에 추가' 모드에서만 정확히 중복되는 행을 자동 체크 해제
+        if (state.ocrMode === 'add') {
+          for (let idx = startLen; idx < state.ocrRows.length; idx++) {
+            if (detectDuplicateStatus(state.ocrRows[idx], idx) === 'exact') {
+              state.ocrRows[idx].checked = false;
+            }
+          }
+        }
+        if (rawChunks.length > 0) {
+          state.ocrRawText = (state.ocrRawText ? state.ocrRawText + '\n\n' : '') + rawChunks.join('\n\n');
+        }
+
+        if (warnings.length > 0) {
+          $('ocrWarningBox').textContent = warnings.join(' / ');
+          $('ocrWarningBox').style.display = 'block';
+        }
+
+        renderOcrPreview();
+
+        if (newRows.length === 0) {
+          $('ocrWarningBox').textContent =
+            '자동으로 분리된 회원이 없습니다. [원본 텍스트]를 눌러 인식된 글자를 확인하거나, [+ 행 추가]로 입력해 보세요.';
+          $('ocrWarningBox').style.display = 'block';
+          $('ocrResultWrap').style.display = 'block';
+          $('ocrRawBox').style.display = 'block';
+          showToast('인식된 명단이 없어요. 원본 텍스트를 확인해 주세요.');
+        } else {
+          showToast(newRows.length + '명을 읽어왔어요! 확인 후 일괄 등록해 주세요.');
+        }
+      } catch (err) {
+        $('ocrWarningBox').textContent = err.message;
+        $('ocrWarningBox').style.display = 'block';
+        showToast('인식 실패: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderOcrPreview() {
+      const hasRows = state.ocrRows.length > 0 || Boolean(state.ocrRawText);
+      $('ocrResultWrap').style.display = hasRows ? 'block' : 'none';
+      $('ocrClearBtn').style.display = hasRows ? 'inline-flex' : 'none';
+      $('ocrRawBox').textContent = state.ocrRawText || '(원본 텍스트 없음)';
+
+      const roleOpts = ['일반회원', '회장', '부회장', '총무', '회계', '서기', '임원'];
+      let selectedCount = 0;
+      const listHtml = state.ocrRows.map(function (row, idx) {
+        const dup = detectDuplicateStatus(row, idx);
+        if (row.checked && (row.name || '').trim()) selectedCount++;
+        const showDupWarn = state.ocrMode === 'add';
+        const cardCls =
+          'ocr-row-card' +
+          (!row.checked ? ' unchecked' : '') +
+          (showDupWarn && dup === 'exact' ? ' dup-exact' : showDupWarn && dup === 'partial' ? ' dup-partial' : '');
+        const dupBadge =
+          state.ocrMode === 'replace'
+            ? (dup === 'exact'
+                ? '<span class="badge badge-gray">유지·갱신</span>'
+                : dup === 'partial'
+                ? '<span class="badge badge-gold">정보 수정</span>'
+                : '<span class="badge badge-pine">신규</span>')
+            : (dup === 'exact'
+                ? '<span class="badge badge-berry">이미 등록됨</span>'
+                : dup === 'partial'
+                ? '<span class="badge badge-gold">중복 확인</span>'
+                : '');
+        const optionsHtml = roleOpts.map(function (r) {
+          return '<option value="' + r + '"' + (row.role === r ? ' selected' : '') + '>' + r + '</option>';
+        }).join('');
+
+        return (
+          '<div class="' + cardCls + '" data-ocr-idx="' + idx + '">' +
+            '<div class="ocr-row-head">' +
+              '<label class="ocr-check-label">' +
+                '<input type="checkbox" class="ocr-chk" data-ocr-idx="' + idx + '"' + (row.checked ? ' checked' : '') + ' />' +
+                '<span>' + (idx + 1) + '번 회원</span>' +
+                dupBadge +
+              '</label>' +
+              '<button type="button" class="ocr-row-del" data-ocr-del="' + idx + '" title="행 삭제">×</button>' +
+            '</div>' +
+            '<div class="ocr-row-fields">' +
+              '<input class="text-input ocr-field" data-ocr-idx="' + idx + '" data-ocr-key="name" type="text" placeholder="이름 *" value="' + esc(row.name) + '" />' +
+              '<select class="select-input ocr-field" data-ocr-idx="' + idx + '" data-ocr-key="role">' + optionsHtml + '</select>' +
+              '<input class="text-input ocr-field" data-ocr-idx="' + idx + '" data-ocr-key="phone" type="tel" placeholder="010-0000-0000" value="' + esc(row.phone) + '" />' +
+              '<input class="text-input ocr-field" data-ocr-idx="' + idx + '" data-ocr-key="birthDate" type="text" placeholder="생년(1972) 또는 1972-03-15" value="' + esc(row.birthDate) + '" />' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+
+      $('ocrRowsList').innerHTML = listHtml;
+      updateOcrSummaryOnly();
+      updateOcrDiffBanner();
+    }
+
+    function updateOcrSummaryOnly() {
+      let selectedCount = 0;
+      state.ocrRows.forEach(function (row) {
+        if (row.checked && (row.name || '').trim()) selectedCount++;
+      });
+      $('ocrSummary').textContent = '총 ' + state.ocrRows.length + '명 인식 · ' + selectedCount + '명 선택됨';
+      const commitBtn = $('ocrCommitBtn');
+      commitBtn.disabled = selectedCount === 0;
+      if (state.ocrMode === 'replace') {
+        commitBtn.textContent = selectedCount > 0 ? selectedCount + '명으로 전체 업데이트' : '전체 업데이트';
+      } else {
+        commitBtn.textContent = selectedCount > 0 ? '선택한 ' + selectedCount + '명 명단에 등록' : '명단에 일괄 등록';
+      }
+      updateOcrDiffBanner();
+    }
+
+    async function handleCommitOcrMembers() {
+      const toSave = state.ocrRows
+        .filter(function (row) { return row.checked && (row.name || '').trim(); })
+        .map(function (row) {
+          return {
+            name: (row.name || '').trim(),
+            role: row.role || '일반회원',
+            phone: (row.phone || '').trim(),
+            birthDate: normalizeBirthDateClient(row.birthDate || ''),
+            note: (row.note || '').trim(),
+          };
+        });
+
+      if (toSave.length === 0) {
+        showToast('등록할 회원을 선택해 주세요.');
+        return;
+      }
+
+      if (state.ocrMode === 'replace') {
+        const effectiveDate = $('ocrEffectiveDate').value || todayStr();
+        const title = $('ocrSnapshotTitle').value.trim() || (formatDateKr(effectiveDate) + ' 기준 명단');
+        const diff = computeRosterDiffClient(toSave);
+        const warnMsg =
+          formatDateKr(effectiveDate) +
+          ' 기준 "' +
+          title +
+          '" 명단(' +
+          toSave.length +
+          '명)으로 전체 업데이트할까요?\n' +
+          '신규 ' +
+          diff.added +
+          ' / 수정 ' +
+          diff.updated +
+          ' / 유지 ' +
+          diff.kept +
+          ' / 제외 ' +
+          diff.removedMembers.length;
+        if (!confirm(warnMsg)) return;
+
+        setLoading(true, '날짜별 명단으로 전체 업데이트 중입니다...');
+        try {
+          const res = await gasCall('replaceMembersWithSnapshot', {
+            effectiveDate: effectiveDate,
+            title: title,
+            sourceType: 'photo',
+            members: toSave,
+          });
+          if (res && Array.isArray(res.members)) state.members = res.members;
+          if (res && res.snapshot) {
+            state.memberSnapshots.unshift(res.snapshot);
+            state.memberSnapshots.sort(function (a, b) {
+              return (b.effectiveDate || '').localeCompare(a.effectiveDate || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+            });
+          }
+          state.selectedSnapshotId = 'CURRENT';
+          state.ocrRows = [];
+          state.ocrRawText = '';
+          closeModal('memberImportModal');
+          renderAll();
+          showToast(formatDateKr(effectiveDate) + ' 기준 ' + toSave.length + '명으로 업데이트했어요!');
+        } catch (err) {
+          showToast('업데이트 오류: ' + err.message);
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      setLoading(true, toSave.length + '명을 명단에 등록하고 있습니다...');
+      try {
+        const res = await gasCall('saveMembersBulk', toSave);
+        if (res && Array.isArray(res.members)) {
+          state.members = state.members.concat(res.members);
+        }
+        state.ocrRows = [];
+        state.ocrRawText = '';
+        closeModal('memberImportModal');
+        renderAll();
+        showToast((res && res.count ? res.count : toSave.length) + '명을 명단에 등록했어요!');
+      } catch (err) {
+        showToast('일괄 등록 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    /* ==================== Meetings & Attendance ==================== */
+    function renderMeetings() {
+      const q = ($('meetingSearch').value || '').trim().toLowerCase();
+      const filtered = state.meetings.filter(function (m) {
+        if (!q) return true;
+        return (
+          (m.title || '').toLowerCase().includes(q) ||
+          (m.agenda || '').toLowerCase().includes(q) ||
+          (m.content || '').toLowerCase().includes(q) ||
+          (m.decisions || '').toLowerCase().includes(q) ||
+          (m.date || '').includes(q)
+        );
+      });
+
+      const wrap = $('meetingsList');
+      if (filtered.length === 0) {
+        wrap.innerHTML =
+          '<div class="empty-state"><div class="emoji">✦</div>기록된 회의록이 없습니다.<br/>오른쪽 위 <b>+ 새 회의록 작성</b> 버튼으로 첫 기록을 남겨보세요.</div>';
+        return;
+      }
+
+      wrap.innerHTML = filtered.map(function (m) {
+        const att = getMeetingAttSummary(m.id);
+        const photoCount = Array.isArray(m.photos) ? m.photos.length : 0;
+        return (
+          '<div class="record-card" data-open-meeting="' + esc(m.id) + '">' +
+            '<div class="record-top">' +
+              '<div>' +
+                '<div class="record-date">' + esc(formatDateKr(m.date)) + '</div>' +
+                '<h4 class="record-title">' + esc(m.title) + '</h4>' +
+              '</div>' +
+              '<div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">' +
+                '<span class="badge badge-pine">출석 ' + att.present + '</span>' +
+                '<span class="badge badge-berry">결석 ' + att.absent + '</span>' +
+              '</div>' +
+            '</div>' +
+            (m.agenda || m.content ? '<p class="record-desc">' + esc(m.agenda || m.content) + '</p>' : '') +
+            '<div class="record-meta">' +
+              (photoCount > 0 ? '<span>📷 사진 ' + photoCount + '장</span>' : '') +
+              (m.decisions ? '<span>✓ 결정사항 기록됨</span>' : '') +
+            '</div>' +
+            '<div class="record-actions">' +
+              '<button class="btn btn-gold btn-sm" type="button" data-copy-meeting="' + esc(m.id) + '">카톡 복사</button>' +
+              '<button class="btn btn-outline btn-sm" type="button" data-print-meeting="' + esc(m.id) + '">인쇄·PDF</button>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    function openMeetingModal(meetingId) {
+      const m = meetingId ? state.meetings.find(function (x) { return x.id === meetingId; }) : null;
+      $('meetingModalTitle').textContent = m ? '회의록 · 출석 수정' : '새 회의록 작성';
+      $('mtgId').value = m ? m.id : '';
+      $('mtgDate').value = m ? (m.date || todayStr()) : todayStr();
+      $('mtgTitle').value = m ? (m.title || '') : '';
+      $('mtgAgenda').value = m ? (m.agenda || '') : '';
+      $('mtgContent').value = m ? (m.content || '') : '';
+      $('mtgDecisions').value = m ? (m.decisions || '') : '';
+      $('deleteMeetingBtn').style.display = m ? 'inline-flex' : 'none';
+
+      state.activeMeetingPhotos = m && Array.isArray(m.photos) ? m.photos.slice() : [];
+      state.activeAttendanceMap = {};
+      if (m) {
+        state.attendance
+          .filter(function (a) { return a.meetingId === m.id; })
+          .forEach(function (a) { state.activeAttendanceMap[a.memberId] = a.status; });
+      }
+
+      renderAttendanceChecklist();
+      renderPhotoGrid('mtgPhotoGrid', state.activeMeetingPhotos, 'meeting');
+      openModal('meetingModal');
+    }
+
+    function renderAttendanceChecklist() {
+      const sorted = sortMembers(state.members);
+      const grid = $('attGrid');
+      if (sorted.length === 0) {
+        grid.innerHTML = '<div style="grid-column:1/-1;font-size:13px;color:var(--text-muted);padding:8px;">먼저 [명단] 탭에서 회원을 등록하면 여기서 출석/결석을 체크할 수 있어요.</div>';
+        $('attSummary').textContent = '출석 0 / 결석 0';
+        return;
+      }
+
+      let present = 0;
+      let absent = 0;
+      sorted.forEach(function (mem) {
+        const st = state.activeAttendanceMap[mem.id];
+        if (st === '출석') present++;
+        if (st === '결석') absent++;
+      });
+      $('attSummary').textContent = '출석 ' + present + '명 / 결석 ' + absent + '명 (전체 ' + sorted.length + '명)';
+
+      grid.innerHTML = sorted.map(function (mem) {
+        const st = state.activeAttendanceMap[mem.id] || '';
+        return (
+          '<div class="att-item">' +
+            '<span class="att-name">' + esc(mem.name) + (isExecutive(mem.role) ? ' <span style="font-size:11px;color:var(--gold);">(' + esc(mem.role) + ')</span>' : '') + '</span>' +
+            '<div class="att-toggle">' +
+              '<button type="button" class="att-btn present ' + (st === '출석' ? 'active' : '') + '" data-att-member="' + esc(mem.id) + '" data-att-status="출석">출석</button>' +
+              '<button type="button" class="att-btn absent ' + (st === '결석' ? 'active' : '') + '" data-att-member="' + esc(mem.id) + '" data-att-status="결석">결석</button>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    function getDraftMeetingObject() {
+      const attList = Object.keys(state.activeAttendanceMap).map(function (memberId) {
+        return { memberId: memberId, status: state.activeAttendanceMap[memberId] };
+      });
+      return {
+        id: $('mtgId').value,
+        date: $('mtgDate').value,
+        title: $('mtgTitle').value.trim(),
+        agenda: $('mtgAgenda').value.trim(),
+        content: $('mtgContent').value.trim(),
+        decisions: $('mtgDecisions').value.trim(),
+        photos: state.activeMeetingPhotos.slice(),
+        _attList: attList,
+      };
+    }
+
+    async function handleSaveMeeting() {
+      const draft = getDraftMeetingObject();
+      if (!draft.date) { showToast('회의 날짜를 선택해 주세요.'); return; }
+      if (!draft.title) { showToast('회의 제목을 입력해 주세요.'); return; }
+      const existing = draft.id ? state.meetings.find(function (x) { return x.id === draft.id; }) : null;
+      const attList = draft._attList;
+      delete draft._attList;
+      draft.createdAt = existing ? existing.createdAt : '';
+
+      setLoading(true, '회의록과 출석을 저장하고 있습니다...');
+      try {
+        const res = await gasCall('saveMeeting', draft, attList);
+        const saved = res.meeting;
+        const idx = state.meetings.findIndex(function (x) { return x.id === saved.id; });
+        if (idx >= 0) state.meetings[idx] = saved;
+        else state.meetings.push(saved);
+        state.meetings.sort(function (a, b) {
+          return (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+        });
+
+        state.attendance = state.attendance.filter(function (a) { return a.meetingId !== saved.id; });
+        if (Array.isArray(res.attendance)) {
+          state.attendance = state.attendance.concat(res.attendance);
+        }
+
+        closeModal('meetingModal');
+        renderAll();
+        showToast('회의록과 출석을 저장했어요.');
+      } catch (err) {
+        showToast('저장 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleDeleteMeeting() {
+      const id = $('mtgId').value;
+      if (!id) return;
+      if (!confirm('이 회의록과 출석 기록, 첨부된 사진을 삭제(드라이브 휴지통 이동)할까요?')) return;
+      setLoading(true, '회의록을 삭제하고 있습니다...');
+      try {
+        await gasCall('deleteMeeting', id);
+        state.meetings = state.meetings.filter(function (x) { return x.id !== id; });
+        state.attendance = state.attendance.filter(function (a) { return a.meetingId !== id; });
+        closeModal('meetingModal');
+        renderAll();
+        showToast('회의록을 삭제했어요.');
+      } catch (err) {
+        showToast('삭제 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function buildMeetingShareText(m, attRows) {
+      const presentNames = [];
+      const absentNames = [];
+      attRows.forEach(function (a) {
+        const mem = state.members.find(function (x) { return x.id === a.memberId; });
+        if (!mem) return;
+        if (a.status === '출석') presentNames.push(mem.name);
+        if (a.status === '결석') absentNames.push(mem.name);
+      });
+
+      const lines = [
+        '[신창제일교회 한나여전도회 회의록]',
+        '• 날짜: ' + (m.date ? formatDateKr(m.date) : '-'),
+        '• 제목: ' + (m.title || '-'),
+        '• 출석: ' + presentNames.length + '명' + (presentNames.length ? ' (' + presentNames.join(', ') + ')' : ''),
+        '• 결석: ' + absentNames.length + '명' + (absentNames.length ? ' (' + absentNames.join(', ') + ')' : ''),
+      ];
+      if (m.agenda) lines.push('\n[안건]\n' + m.agenda);
+      if (m.content) lines.push('\n[회의 내용]\n' + m.content);
+      if (m.decisions) lines.push('\n[결정사항]\n' + m.decisions);
+      return lines.join('\n');
+    }
+
+    async function copyTextSafe(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast('카톡 공유용으로 복사했어요!');
+          return;
+        } catch (e) {
+          // fallback below
+        }
+      }
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('카톡 공유용으로 복사했어요!');
+      } catch (e) {
+        prompt('아래 내용을 길게 눌러 복사해 주세요.', text);
+      }
+      document.body.removeChild(ta);
+    }
+
+    function openMeetingPrint(m, attRows) {
+      const presentNames = [];
+      const absentNames = [];
+      attRows.forEach(function (a) {
+        const mem = state.members.find(function (x) { return x.id === a.memberId; });
+        if (!mem) return;
+        if (a.status === '출석') presentNames.push(mem.name);
+        if (a.status === '결석') absentNames.push(mem.name);
+      });
+      $('printModalTitle').textContent = '회의록 인쇄 / PDF 미리보기';
+      $('printDoc').innerHTML =
+        '<h1 class="serif">신창제일교회 한나여전도회 회의록</h1>' +
+        '<div class="print-sub">2027년 서기 공식 기록</div>' +
+        '<table class="print-table">' +
+          '<tr><th>회의 날짜</th><td>' + esc(formatDateKr(m.date) || '-') + '</td></tr>' +
+          '<tr><th>회의 제목</th><td>' + esc(m.title || '-') + '</td></tr>' +
+          '<tr><th>출석 현황</th><td>출석 ' + presentNames.length + '명' + (presentNames.length ? ' (' + esc(presentNames.join(', ')) + ')' : '') +
+            ' / 결석 ' + absentNames.length + '명' + (absentNames.length ? ' (' + esc(absentNames.join(', ')) + ')' : '') + '</td></tr>' +
+          '<tr><th>안건</th><td><p class="print-section-text">' + esc(m.agenda || '-') + '</p></td></tr>' +
+          '<tr><th>회의 내용</th><td><p class="print-section-text">' + esc(m.content || '-') + '</p></td></tr>' +
+          '<tr><th>결정사항</th><td><p class="print-section-text">' + esc(m.decisions || '-') + '</p></td></tr>' +
+        '</table>';
+      openModal('printModal');
+    }
+
+    /* ==================== Business Plans (List + Calendar) ==================== */
+    function populatePlanMonthFilter() {
+      const sel = $('planMonthFilter');
+      const cur = sel.value || 'ALL';
+      let opts = '<option value="ALL">전체 월</option>';
+      for (let m = 1; m <= 12; m++) {
+        const ym = '2027-' + ('0' + m).slice(-2);
+        opts += '<option value="' + ym + '">2027년 ' + m + '월</option>';
+      }
+      sel.innerHTML = opts;
+      sel.value = cur;
+    }
+
+    function renderPlans() {
+      populatePlanMonthFilter();
+      const isList = state.planViewMode === 'list';
+      $('planListModeBtn').classList.toggle('active', isList);
+      $('planCalModeBtn').classList.toggle('active', !isList);
+      $('plansListWrap').style.display = isList ? 'block' : 'none';
+      $('plansCalendarWrap').style.display = isList ? 'none' : 'block';
+
+      if (isList) renderPlansList();
+      else renderPlansCalendar();
+    }
+
+    function renderPlansList() {
+      const mf = $('planMonthFilter').value;
+      const sf = $('planStatusFilter').value;
+      const filtered = state.plans.filter(function (p) {
+        if (mf !== 'ALL' && p.yearMonth !== mf) return false;
+        if (sf !== 'ALL' && p.status !== sf) return false;
+        return true;
+      });
+      const wrap = $('plansList');
+      if (filtered.length === 0) {
+        wrap.innerHTML = '<div class="empty-state"><div class="emoji">✦</div>등록된 사업계획이 없습니다.<br/>오른쪽 위 <b>+ 사업계획 추가</b> 버튼으로 2027년 계획을 기록해 보세요.</div>';
+        return;
+      }
+      wrap.innerHTML = filtered.map(function (p) {
+        const badgeCls = p.status === '완료' ? 'badge-gray' : p.status === '진행' ? 'badge-gold' : 'badge-pine';
+        const periodLabel = p.date
+          ? formatDateKr(p.date)
+          : (p.yearMonth ? p.yearMonth.replace('-', '년 ') + '월 (날짜 미정)' : '시기 미정');
+        return (
+          '<div class="record-card" data-open-plan="' + esc(p.id) + '">' +
+            '<div class="record-top">' +
+              '<div>' +
+                '<div class="record-date">' + esc(periodLabel) + '</div>' +
+                '<h4 class="record-title">' + esc(p.title) + '</h4>' +
+              '</div>' +
+              '<span class="badge ' + badgeCls + '">' + esc(p.status || '예정') + '</span>' +
+            '</div>' +
+            (p.description ? '<p class="record-desc">' + esc(p.description) + '</p>' : '') +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    function renderPlansCalendar() {
+      const y = state.calYear;
+      const m = state.calMonth;
+      const ym = y + '-' + ('0' + m).slice(-2);
+      $('calMonthLabel').textContent = y + '년 ' + m + '월';
+
+      // Undated plans for this month
+      const undated = state.plans.filter(function (p) { return p.yearMonth === ym && !p.date; });
+      const undatedBox = $('calUndatedBox');
+      if (undated.length > 0) {
+        undatedBox.style.display = 'block';
+        $('calUndatedChips').innerHTML = undated.map(function (p) {
+          return '<button type="button" class="cal-chip" data-open-plan="' + esc(p.id) + '">' + esc(p.title) + ' (' + esc(p.status || '예정') + ')</button>';
+        }).join('');
+      } else {
+        undatedBox.style.display = 'none';
+      }
+
+      const firstDow = new Date(y, m - 1, 1).getDay();
+      const daysInMonth = new Date(y, m, 0).getDate();
+      const today = todayStr();
+
+      const dows = ['일', '월', '화', '수', '목', '금', '토'];
+      let html = dows.map(function (d, idx) {
+        const cls = idx === 0 ? 'sun' : idx === 6 ? 'sat' : '';
+        return '<div class="cal-dow ' + cls + '">' + d + '</div>';
+      }).join('');
+
+      for (let i = 0; i < firstDow; i++) {
+        html += '<div class="cal-cell empty"></div>';
+      }
+      for (let day = 1; day <= daysInMonth; day++) {
+        const ds = ym + '-' + ('0' + day).slice(-2);
+        const dayEvents = state.plans.filter(function (p) { return p.date === ds; });
+        const eventsHtml = dayEvents.map(function (p) {
+          const evCls = p.status === '완료' ? 'done' : p.status === '진행' ? 'doing' : '';
+          return '<button type="button" class="cal-event ' + evCls + '" data-open-plan="' + esc(p.id) + '" title="' + esc(p.title) + '">' + esc(p.title) + '</button>';
+        }).join('');
+        html +=
+          '<div class="cal-cell ' + (ds === today ? 'today' : '') + '">' +
+            '<div class="cal-day-num">' + day + '</div>' +
+            eventsHtml +
+          '</div>';
+      }
+      const totalCells = firstDow + daysInMonth;
+      const tail = (7 - (totalCells % 7)) % 7;
+      for (let k = 0; k < tail; k++) {
+        html += '<div class="cal-cell empty"></div>';
+      }
+
+      $('calGrid').innerHTML = html;
+    }
+
+    function openPlanModal(planId) {
+      const p = planId ? state.plans.find(function (x) { return x.id === planId; }) : null;
+      $('planModalTitle').textContent = p ? '사업계획 수정' : '사업계획 추가';
+      $('plnId').value = p ? p.id : '';
+      $('plnYearMonth').value = p ? (p.yearMonth || '2027-01') : state.calYear + '-' + ('0' + state.calMonth).slice(-2);
+      $('plnDate').value = p ? (p.date || '') : '';
+      $('plnTitle').value = p ? (p.title || '') : '';
+      $('plnStatus').value = p ? (p.status || '예정') : '예정';
+      $('plnDescription').value = p ? (p.description || '') : '';
+      $('deletePlanBtn').style.display = p ? 'inline-flex' : 'none';
+      openModal('planModal');
+    }
+
+    async function handleSavePlan() {
+      const id = $('plnId').value;
+      const existing = id ? state.plans.find(function (x) { return x.id === id; }) : null;
+      const dateVal = $('plnDate').value;
+      const ymVal = dateVal ? dateVal.slice(0, 7) : $('plnYearMonth').value;
+      const payload = {
+        id: id,
+        yearMonth: ymVal,
+        date: dateVal,
+        title: $('plnTitle').value.trim(),
+        status: $('plnStatus').value,
+        description: $('plnDescription').value.trim(),
+        createdAt: existing ? existing.createdAt : '',
+      };
+      if (!payload.title) { showToast('사업명을 입력해 주세요.'); return; }
+      if (!payload.yearMonth) { showToast('시기(년-월)를 선택해 주세요.'); return; }
+
+      setLoading(true, '사업계획을 저장하고 있습니다...');
+      try {
+        const saved = await gasCall('savePlan', payload);
+        const idx = state.plans.findIndex(function (x) { return x.id === saved.id; });
+        if (idx >= 0) state.plans[idx] = saved;
+        else state.plans.push(saved);
+        state.plans.sort(function (a, b) {
+          const ymCmp = (a.yearMonth || '').localeCompare(b.yearMonth || '');
+          if (ymCmp !== 0) return ymCmp;
+          return (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99');
+        });
+        closeModal('planModal');
+        renderAll();
+        showToast('사업계획을 저장했어요.');
+      } catch (err) {
+        showToast('저장 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleDeletePlan() {
+      const id = $('plnId').value;
+      if (!id) return;
+      if (!confirm('이 사업계획을 삭제할까요?')) return;
+      setLoading(true, '삭제하는 중입니다...');
+      try {
+        await gasCall('deletePlan', id);
+        state.plans = state.plans.filter(function (x) { return x.id !== id; });
+        closeModal('planModal');
+        renderAll();
+        showToast('사업계획을 삭제했어요.');
+      } catch (err) {
+        showToast('삭제 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function openPlansPrint() {
+      $('printModalTitle').textContent = '2027 사업계획 인쇄 / PDF 미리보기';
+      const rows = state.plans.map(function (p) {
+        const period = p.date ? formatDateKr(p.date) : (p.yearMonth ? p.yearMonth.replace('-', '년 ') + '월' : '-');
+        return (
+          '<tr>' +
+            '<td style="width:120px;font-weight:600;">' + esc(period) + '</td>' +
+            '<td style="width:180px;font-weight:700;">' + esc(p.title) + '</td>' +
+            '<td>' + esc(p.description || '-') + '</td>' +
+            '<td style="width:72px;text-align:center;">' + esc(p.status || '예정') + '</td>' +
+          '</tr>'
+        );
+      }).join('');
+      $('printDoc').innerHTML =
+        '<h1 class="serif">2027년 신창제일교회 한나여전도회 사업계획</h1>' +
+        '<div class="print-sub">서기 공식 기록</div>' +
+        '<table class="print-table">' +
+          '<thead><tr><th>시기 / 날짜</th><th>사업명</th><th>내용 / 메모</th><th style="text-align:center;">상태</th></tr></thead>' +
+          '<tbody>' + (rows || '<tr><td colspan="4" style="text-align:center;color:#777;">등록된 사업계획이 없습니다.</td></tr>') + '</tbody>' +
+        '</table>';
+      openModal('printModal');
+    }
+
+    /* ==================== Budget Records ==================== */
+    function renderBudgets() {
+      const q = ($('budgetSearch').value || '').trim().toLowerCase();
+      const filtered = state.budgets.filter(function (b) {
+        if (!q) return true;
+        return (
+          (b.title || '').toLowerCase().includes(q) ||
+          (b.memo || '').toLowerCase().includes(q) ||
+          (b.date || '').includes(q)
+        );
+      });
+      const wrap = $('budgetsList');
+      if (filtered.length === 0) {
+        wrap.innerHTML = '<div class="empty-state"><div class="emoji">✦</div>기록된 예산 메모가 없습니다.<br/>회계님이 보내준 결산표 사진과 메모를 편하게 남겨보세요.</div>';
+        return;
+      }
+      wrap.innerHTML = filtered.map(function (b) {
+        const photoCount = Array.isArray(b.photos) ? b.photos.length : 0;
+        return (
+          '<div class="record-card" data-open-budget="' + esc(b.id) + '">' +
+            '<div class="record-top">' +
+              '<div>' +
+                '<div class="record-date">' + esc(formatDateKr(b.date)) + '</div>' +
+                '<h4 class="record-title">' + esc(b.title) + '</h4>' +
+              '</div>' +
+              (photoCount > 0 ? '<span class="badge badge-gold">📷 ' + photoCount + '장</span>' : '') +
+            '</div>' +
+            (b.memo ? '<p class="record-desc">' + esc(b.memo) + '</p>' : '') +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    function openBudgetModal(budgetId) {
+      const b = budgetId ? state.budgets.find(function (x) { return x.id === budgetId; }) : null;
+      $('budgetModalTitle').textContent = b ? '예산 메모 수정' : '예산 메모 추가';
+      $('bdgId').value = b ? b.id : '';
+      $('bdgDate').value = b ? (b.date || todayStr()) : todayStr();
+      $('bdgTitle').value = b ? (b.title || '') : '';
+      $('bdgMemo').value = b ? (b.memo || '') : '';
+      $('deleteBudgetBtn').style.display = b ? 'inline-flex' : 'none';
+      state.activeBudgetPhotos = b && Array.isArray(b.photos) ? b.photos.slice() : [];
+      renderPhotoGrid('bdgPhotoGrid', state.activeBudgetPhotos, 'budget');
+      openModal('budgetModal');
+    }
+
+    async function handleSaveBudget() {
+      const id = $('bdgId').value;
+      const existing = id ? state.budgets.find(function (x) { return x.id === id; }) : null;
+      const payload = {
+        id: id,
+        date: $('bdgDate').value,
+        title: $('bdgTitle').value.trim(),
+        memo: $('bdgMemo').value.trim(),
+        photos: state.activeBudgetPhotos.slice(),
+        createdAt: existing ? existing.createdAt : '',
+      };
+      if (!payload.date) { showToast('날짜를 선택해 주세요.'); return; }
+      if (!payload.title) { showToast('제목을 입력해 주세요.'); return; }
+
+      setLoading(true, '예산 메모를 저장하고 있습니다...');
+      try {
+        const saved = await gasCall('saveBudget', payload);
+        const idx = state.budgets.findIndex(function (x) { return x.id === saved.id; });
+        if (idx >= 0) state.budgets[idx] = saved;
+        else state.budgets.push(saved);
+        state.budgets.sort(function (a, b) {
+          return (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+        });
+        closeModal('budgetModal');
+        renderAll();
+        showToast('예산 메모를 저장했어요.');
+      } catch (err) {
+        showToast('저장 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleDeleteBudget() {
+      const id = $('bdgId').value;
+      if (!id) return;
+      if (!confirm('이 예산 메모와 첨부된 결산표 사진을 삭제(드라이브 휴지통 이동)할까요?')) return;
+      setLoading(true, '삭제하는 중입니다...');
+      try {
+        await gasCall('deleteBudget', id);
+        state.budgets = state.budgets.filter(function (x) { return x.id !== id; });
+        closeModal('budgetModal');
+        renderAll();
+        showToast('예산 메모를 삭제했어요.');
+      } catch (err) {
+        showToast('삭제 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    /* ==================== Photo Upload, Compression & Preview ==================== */
+    function compressImageToBase64(file, maxWidth, quality) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onerror = function () { reject(new Error('파일을 읽지 못했습니다.')); };
+        reader.onload = function (ev) {
+          const img = new Image();
+          img.onerror = function () { reject(new Error('이미지를 불러오지 못했습니다.')); };
+          img.onload = function () {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxWidth) {
+              h = Math.round((h * maxWidth) / w);
+              w = maxWidth;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            const base64 = dataUrl.split(',')[1];
+            resolve({ dataUrl: dataUrl, base64Data: base64, mimeType: 'image/jpeg' });
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handlePhotoFiles(fileList, category) {
+      const files = Array.prototype.slice.call(fileList || []);
+      if (!files.length) return;
+      const targetList = category === 'budget' ? state.activeBudgetPhotos : state.activeMeetingPhotos;
+      const gridId = category === 'budget' ? 'bdgPhotoGrid' : 'mtgPhotoGrid';
+      const maxWidth = category === 'budget' ? 1600 : 1280;
+      const quality = category === 'budget' ? 0.84 : 0.78;
+
+      setLoading(true, '사진을 구글 드라이브에 올리는 중입니다...');
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          const compressed = await compressImageToBase64(f, maxWidth, quality);
+          const safeName = (f.name || 'photo.jpg').replace(/\.[^.]+$/, '') + '.jpg';
+          const uploaded = await gasCall('uploadPhoto', {
+            category: category,
+            fileName: safeName,
+            mimeType: compressed.mimeType,
+            base64Data: compressed.base64Data,
+          });
+          targetList.push(uploaded.fileId);
+          state.photoCache[uploaded.fileId] = {
+            dataUrl: compressed.dataUrl,
+            driveUrl: uploaded.driveUrl,
+            name: uploaded.name,
+          };
+        }
+        renderPhotoGrid(gridId, targetList, category);
+        showToast('사진을 업로드했어요. 마지막으로 [저장]을 눌러주세요.');
+      } catch (err) {
+        showToast('사진 업로드 실패: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderPhotoGrid(gridId, fileIds, category) {
+      const grid = $(gridId);
+      if (!fileIds || fileIds.length === 0) {
+        grid.innerHTML = '';
+        return;
+      }
+      grid.innerHTML = fileIds.map(function (fid) {
+        const cached = state.photoCache[fid];
+        return (
+          '<div class="photo-tile" data-preview-photo="' + esc(fid) + '">' +
+            (cached
+              ? '<img src="' + cached.dataUrl + '" alt="첨부 사진" />'
+              : '<div class="photo-tile-loading">불러오는 중...</div>') +
+            '<button type="button" class="photo-del-btn" data-del-photo="' + esc(fid) + '" data-photo-cat="' + esc(category) + '" title="사진 삭제">×</button>' +
+          '</div>'
+        );
+      }).join('');
+
+      // Lazy load uncached photos from Google Drive
+      fileIds.forEach(function (fid) {
+        if (state.photoCache[fid]) return;
+        gasCall('getPhotoDataUrl', fid)
+          .then(function (res) {
+            state.photoCache[fid] = { dataUrl: res.dataUrl, driveUrl: res.driveUrl, name: res.name };
+            const tile = grid.querySelector('[data-preview-photo="' + fid + '"]');
+            if (tile) {
+              const delBtn = tile.querySelector('.photo-del-btn');
+              tile.innerHTML = '<img src="' + res.dataUrl + '" alt="첨부 사진" />';
+              if (delBtn) tile.appendChild(delBtn);
+            }
+          })
+          .catch(function () {
+            const tile = grid.querySelector('[data-preview-photo="' + fid + '"] .photo-tile-loading');
+            if (tile) tile.textContent = '사진 없음';
+          });
+      });
+    }
+
+    async function handleRemovePhoto(fileId, category) {
+      if (!confirm('이 사진을 삭제할까요? (구글 드라이브 휴지통으로 이동됩니다)')) return;
+      const list = category === 'budget' ? state.activeBudgetPhotos : state.activeMeetingPhotos;
+      const idx = list.indexOf(fileId);
+      if (idx >= 0) list.splice(idx, 1);
+      renderPhotoGrid(category === 'budget' ? 'bdgPhotoGrid' : 'mtgPhotoGrid', list, category);
+      try {
+        await gasCall('deletePhoto', fileId);
+        delete state.photoCache[fileId];
+        showToast('사진을 삭제했어요. 변경 내용을 반영하려면 [저장]을 눌러주세요.');
+      } catch (err) {
+        showToast('삭제 알림: ' + err.message);
+      }
+    }
+
+    function openLightbox(fileId) {
+      const cached = state.photoCache[fileId];
+      if (!cached) {
+        showToast('사진을 아직 불러오는 중입니다.');
+        return;
+      }
+      $('lightboxImg').src = cached.dataUrl;
+      $('lightboxDriveLink').href = cached.driveUrl || '#';
+      $('lightbox').classList.add('open');
+    }
+
+    /* ==================== Event Bindings ==================== */
+    function bindEvents() {
+      // Tabs
+      document.querySelectorAll('.nav-tab, .mobile-nav-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          switchTab(btn.dataset.tab);
+        });
+      });
+
+      // Delegated clicks
+      document.body.addEventListener('click', function (ev) {
+        const closeBtn = ev.target.closest('[data-close]');
+        if (closeBtn) {
+          closeModal(closeBtn.dataset.close);
+          return;
+        }
+        const gotoEl = ev.target.closest('[data-goto]');
+        if (gotoEl) {
+          switchTab(gotoEl.dataset.goto);
+          return;
+        }
+        const delPhotoBtn = ev.target.closest('[data-del-photo]');
+        if (delPhotoBtn) {
+          ev.stopPropagation();
+          handleRemovePhoto(delPhotoBtn.dataset.delPhoto, delPhotoBtn.dataset.photoCat);
+          return;
+        }
+        const previewTile = ev.target.closest('[data-preview-photo]');
+        if (previewTile) {
+          openLightbox(previewTile.dataset.previewPhoto);
+          return;
+        }
+        const attBtn = ev.target.closest('[data-att-member]');
+        if (attBtn) {
+          const mid = attBtn.dataset.attMember;
+          const st = attBtn.dataset.attStatus;
+          state.activeAttendanceMap[mid] = state.activeAttendanceMap[mid] === st ? '' : st;
+          if (!state.activeAttendanceMap[mid]) delete state.activeAttendanceMap[mid];
+          renderAttendanceChecklist();
+          return;
+        }
+        const copyMtgBtn = ev.target.closest('[data-copy-meeting]');
+        if (copyMtgBtn) {
+          ev.stopPropagation();
+          const m = state.meetings.find(function (x) { return x.id === copyMtgBtn.dataset.copyMeeting; });
+          if (m) {
+            const att = getMeetingAttSummary(m.id);
+            copyTextSafe(buildMeetingShareText(m, att.rows));
+          }
+          return;
+        }
+        const printMtgBtn = ev.target.closest('[data-print-meeting]');
+        if (printMtgBtn) {
+          ev.stopPropagation();
+          const m = state.meetings.find(function (x) { return x.id === printMtgBtn.dataset.printMeeting; });
+          if (m) {
+            const att = getMeetingAttSummary(m.id);
+            openMeetingPrint(m, att.rows);
+          }
+          return;
+        }
+        const openMtg = ev.target.closest('[data-open-meeting]');
+        if (openMtg) { openMeetingModal(openMtg.dataset.openMeeting); return; }
+        const openMem = ev.target.closest('[data-open-member]');
+        if (openMem) {
+          if (openMem.dataset.readonly === '1') {
+            showToast('과거 날짜 명단은 읽기 전용이에요. 수정하려면 [현재 명단]으로 전환하거나 복원해 주세요.');
+            return;
+          }
+          openMemberModal(openMem.dataset.openMember);
+          return;
+        }
+        const openPln = ev.target.closest('[data-open-plan]');
+        if (openPln) { openPlanModal(openPln.dataset.openPlan); return; }
+        const openBdg = ev.target.closest('[data-open-budget]');
+        if (openBdg) { openBudgetModal(openBdg.dataset.openBudget); return; }
+      });
+
+      // Buttons
+      $('newMeetingBtn').addEventListener('click', function () { openMeetingModal(null); });
+      $('saveMeetingBtn').addEventListener('click', handleSaveMeeting);
+      $('deleteMeetingBtn').addEventListener('click', handleDeleteMeeting);
+      $('attAllPresentBtn').addEventListener('click', function () {
+        state.members.forEach(function (m) { state.activeAttendanceMap[m.id] = '출석'; });
+        renderAttendanceChecklist();
+      });
+      $('attAllAbsentBtn').addEventListener('click', function () {
+        state.members.forEach(function (m) { state.activeAttendanceMap[m.id] = '결석'; });
+        renderAttendanceChecklist();
+      });
+      $('copyMeetingBtn').addEventListener('click', function () {
+        const draft = getDraftMeetingObject();
+        copyTextSafe(buildMeetingShareText(draft, draft._attList));
+      });
+      $('printMeetingBtn').addEventListener('click', function () {
+        const draft = getDraftMeetingObject();
+        openMeetingPrint(draft, draft._attList);
+      });
+
+      $('newMemberBtn').addEventListener('click', function () {
+        if (getActiveSnapshot()) {
+          state.selectedSnapshotId = 'CURRENT';
+          renderMembers();
+        }
+        openMemberModal(null);
+      });
+      $('printMembersBtn').addEventListener('click', openMembersPrint);
+      $('memberVersionSelect').addEventListener('change', function () {
+        state.selectedSnapshotId = $('memberVersionSelect').value || 'CURRENT';
+        renderMembers();
+      });
+      $('saveSnapshotBtn').addEventListener('click', openSnapshotModal);
+      $('confirmSaveSnapshotBtn').addEventListener('click', handleSaveManualSnapshot);
+      $('restoreSnapshotBtn').addEventListener('click', handleRestoreSnapshot);
+      $('deleteSnapshotBtn').addEventListener('click', handleDeleteSnapshot);
+      $('openMemberImportBtn').addEventListener('click', openMemberImportModal);
+      $('ocrModeAddBtn').addEventListener('click', function () { setOcrMode('add'); });
+      $('ocrModeReplaceBtn').addEventListener('click', function () { setOcrMode('replace'); });
+      $('toggleOcrSettingsBtn').addEventListener('click', function () {
+        const box = $('ocrSettingsBox');
+        box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      });
+      $('saveGeminiKeyBtn').addEventListener('click', handleSaveGeminiKey);
+      $('memberImportPhotoInput').addEventListener('change', function (e) {
+        handleMemberImportPhotos(e.target.files);
+        e.target.value = '';
+      });
+      $('ocrUncheckDupBtn').addEventListener('click', function () {
+        let skipped = 0;
+        state.ocrRows.forEach(function (row, idx) {
+          const dup = detectDuplicateStatus(row, idx);
+          if (dup === 'exact' || dup === 'partial') {
+            row.checked = false;
+            skipped++;
+          }
+        });
+        renderOcrPreview();
+        showToast(skipped > 0 ? '중복 의심 ' + skipped + '명을 체크 해제했어요.' : '중복된 회원이 없어요.');
+      });
+      $('ocrAddBlankRowBtn').addEventListener('click', function () {
+        state.ocrRows.push({ checked: true, name: '', role: '일반회원', phone: '', birthDate: '', note: '' });
+        renderOcrPreview();
+      });
+      $('ocrToggleRawBtn').addEventListener('click', function () {
+        const box = $('ocrRawBox');
+        box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      });
+      $('ocrClearBtn').addEventListener('click', function () {
+        if (!confirm('인식된 목록을 비울까요?')) return;
+        state.ocrRows = [];
+        state.ocrRawText = '';
+        $('ocrWarningBox').style.display = 'none';
+        renderOcrPreview();
+      });
+      $('ocrCommitBtn').addEventListener('click', handleCommitOcrMembers);
+      $('ocrRowsList').addEventListener('change', function (ev) {
+        const chk = ev.target.closest('.ocr-chk');
+        if (chk) {
+          const idx = Number(chk.dataset.ocrIdx);
+          if (state.ocrRows[idx]) {
+            state.ocrRows[idx].checked = chk.checked;
+            const card = chk.closest('.ocr-row-card');
+            if (card) card.classList.toggle('unchecked', !chk.checked);
+            updateOcrSummaryOnly();
+          }
+          return;
+        }
+        const field = ev.target.closest('.ocr-field');
+        if (field) {
+          const idx = Number(field.dataset.ocrIdx);
+          if (state.ocrRows[idx]) {
+            state.ocrRows[idx][field.dataset.ocrKey] = field.value;
+            updateOcrSummaryOnly();
+          }
+        }
+      });
+      $('ocrRowsList').addEventListener('input', function (ev) {
+        const field = ev.target.closest('.ocr-field');
+        if (field && field.dataset.ocrKey === 'name') {
+          const idx = Number(field.dataset.ocrIdx);
+          if (state.ocrRows[idx]) {
+            state.ocrRows[idx].name = field.value;
+            updateOcrSummaryOnly();
+          }
+        }
+      });
+      $('ocrRowsList').addEventListener('click', function (ev) {
+        const del = ev.target.closest('[data-ocr-del]');
+        if (del) {
+          const idx = Number(del.dataset.ocrDel);
+          state.ocrRows.splice(idx, 1);
+          renderOcrPreview();
+        }
+      });
+      $('saveMemberBtn').addEventListener('click', handleSaveMember);
+      $('deleteMemberBtn').addEventListener('click', handleDeleteMember);
+
+      $('newPlanBtn').addEventListener('click', function () { openPlanModal(null); });
+      $('savePlanBtn').addEventListener('click', handleSavePlan);
+      $('deletePlanBtn').addEventListener('click', handleDeletePlan);
+      $('printPlansBtn').addEventListener('click', openPlansPrint);
+      $('planListModeBtn').addEventListener('click', function () { state.planViewMode = 'list'; renderPlans(); });
+      $('planCalModeBtn').addEventListener('click', function () { state.planViewMode = 'calendar'; renderPlans(); });
+      $('calPrevBtn').addEventListener('click', function () {
+        state.calMonth -= 1;
+        if (state.calMonth < 1) { state.calMonth = 12; state.calYear -= 1; }
+        renderPlansCalendar();
+      });
+      $('calNextBtn').addEventListener('click', function () {
+        state.calMonth += 1;
+        if (state.calMonth > 12) { state.calMonth = 1; state.calYear += 1; }
+        renderPlansCalendar();
+      });
+      $('plnDate').addEventListener('change', function () {
+        if ($('plnDate').value) {
+          $('plnYearMonth').value = $('plnDate').value.slice(0, 7);
+        }
+      });
+
+      $('newBudgetBtn').addEventListener('click', function () { openBudgetModal(null); });
+      $('saveBudgetBtn').addEventListener('click', handleSaveBudget);
+      $('deleteBudgetBtn').addEventListener('click', handleDeleteBudget);
+
+      // Search & Filters
+      $('meetingSearch').addEventListener('input', renderMeetings);
+      $('memberSearch').addEventListener('input', renderMembers);
+      $('memberRoleFilter').addEventListener('change', renderMembers);
+      $('planMonthFilter').addEventListener('change', renderPlansList);
+      $('planStatusFilter').addEventListener('change', renderPlansList);
+      $('budgetSearch').addEventListener('input', renderBudgets);
+
+      // Photos
+      $('mtgPhotoInput').addEventListener('change', function (e) {
+        handlePhotoFiles(e.target.files, 'meeting');
+        e.target.value = '';
+      });
+      $('bdgPhotoInput').addEventListener('change', function (e) {
+        handlePhotoFiles(e.target.files, 'budget');
+        e.target.value = '';
+      });
+
+      // Lightbox & Print
+      $('lightboxCloseBtn').addEventListener('click', function () { $('lightbox').classList.remove('open'); });
+      $('lightbox').addEventListener('click', function (e) {
+        if (e.target === $('lightbox')) $('lightbox').classList.remove('open');
+      });
+      $('doPrintBtn').addEventListener('click', function () { window.print(); });
+
+      // Auth & PWA controls
+      $('authSaveApiBtn').addEventListener('click', handleSaveApiUrl);
+      $('authSetupSubmitBtn').addEventListener('click', handleSetupPasscode);
+      $('authLoginSubmitBtn').addEventListener('click', handleLoginPasscode);
+      $('authLoginPassInput').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') handleLoginPasscode();
+      });
+      $('authNewPassConfirm').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') handleSetupPasscode();
+      });
+      $('authResetApiBtn').addEventListener('click', function () {
+        setSessionToken('');
+        showAuthScreen('api', '');
+      });
+      $('lockAppBtn').addEventListener('click', handleLockApp);
+      $('installAppBtn').addEventListener('click', async function () {
+        if (deferredInstallPrompt) {
+          deferredInstallPrompt.prompt();
+          try { await deferredInstallPrompt.userChoice; } catch (e) {}
+          deferredInstallPrompt = null;
+        } else {
+          openModal('installGuideModal');
+        }
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      initSnow();
+      initPwaSupport();
+      bindEvents();
+      bootstrapApp();
+    });
+  })();

@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>2027 신창제일교회 한나여전도회 서기 기록 수첩</title>
+  <meta name="theme-color" content="#1E4331" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="한나여전도회" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Optional subtle Christmas snow effect -->
+  <div id="snowLayer" class="snow-layer" aria-hidden="true"></div>
+
+  <!-- Loading Overlay -->
+  <div id="loadingOverlay" class="loading-overlay">
+    <div class="spinner"></div>
+    <div class="serif" style="font-size:15px;font-weight:700;">기록 수첩을 불러오는 중입니다...</div>
+  </div>
+
+  <!-- Auth / API Setup Lock Screen -->
+  <div id="authOverlay" class="auth-overlay" style="display:none;">
+    <div class="auth-card">
+      <div class="auth-emblem" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 32 32" fill="none">
+          <path d="M16 2.5L18.2 9.4L25 11.5L18.2 13.6L16 20.5L13.8 13.6L7 11.5L13.8 9.4L16 2.5Z"
+                fill="#D4AF62" opacity="0.95"/>
+          <path d="M16 21V29.5M12.6 24H19.4" stroke="#FBF7F0" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="8.5" cy="24.5" r="1.9" fill="#A83844"/>
+          <circle cx="23.5" cy="24.5" r="1.9" fill="#A83844"/>
+        </svg>
+      </div>
+      <div class="hero-eyebrow" style="justify-content:center;color:var(--gold);margin-bottom:4px;">✦ 2027 · 신창제일교회</div>
+      <h2 class="auth-title serif">한나여전도회 서기 수첩</h2>
+      <p id="authSubtitle" class="auth-subtitle">안전한 보관을 위해 비밀번호로 잠겨 있습니다.</p>
+
+      <!-- Step 1: API URL Setup (GitHub Pages first run only) -->
+      <div id="authApiSection" style="display:none;">
+        <div class="form-group" style="text-align:left;">
+          <label class="form-label" for="authApiUrlInput">구글 스크립트 웹앱 주소</label>
+          <input id="authApiUrlInput" class="text-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+          <div class="form-hint">최초 1회만 연결하면 이 기기에 자동 저장됩니다.</div>
+        </div>
+        <button id="authSaveApiBtn" class="btn btn-primary" type="button" style="width:100%;">연결하기</button>
+      </div>
+
+      <!-- Step 2: Initial Passcode Setup -->
+      <div id="authSetupSection" style="display:none;">
+        <div class="form-group" style="text-align:left;">
+          <label class="form-label" for="authNewPassInput">새 비밀번호 (4자리 이상)</label>
+          <input id="authNewPassInput" class="text-input" type="password" inputmode="text" placeholder="비밀번호 입력" />
+        </div>
+        <div class="form-group" style="text-align:left;">
+          <label class="form-label" for="authNewPassConfirm">비밀번호 확인</label>
+          <input id="authNewPassConfirm" class="text-input" type="password" inputmode="text" placeholder="한 번 더 입력" />
+        </div>
+        <button id="authSetupSubmitBtn" class="btn btn-primary" type="button" style="width:100%;">비밀번호 설정하고 시작</button>
+      </div>
+
+      <!-- Step 3: Login -->
+      <div id="authLoginSection" style="display:none;">
+        <div class="form-group" style="text-align:left;">
+          <label class="form-label" for="authLoginPassInput">비밀번호</label>
+          <input id="authLoginPassInput" class="text-input" type="password" inputmode="text" placeholder="비밀번호를 입력해 주세요" />
+        </div>
+        <button id="authLoginSubmitBtn" class="btn btn-primary" type="button" style="width:100%;">잠금 해제</button>
+      </div>
+
+      <div id="authErrorMsg" class="auth-error" style="display:none;"></div>
+      <div class="auth-foot">
+        <button id="authResetApiBtn" class="btn btn-link" type="button" style="display:none;">연결 주소 다시 설정</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Hero Header -->
+    <header class="hero-header">
+      <div class="hero-brand">
+        <div class="hero-emblem" aria-hidden="true">
+          <!-- Graceful Christmas Star + Wreath/Cross SVG -->
+          <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+            <path d="M16 2.5L18.2 9.4L25 11.5L18.2 13.6L16 20.5L13.8 13.6L7 11.5L13.8 9.4L16 2.5Z"
+                  fill="#D4AF62" opacity="0.95"/>
+            <path d="M16 21V29.5M12.6 24H19.4" stroke="#FBF7F0" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="8.5" cy="24.5" r="1.9" fill="#A83844"/>
+            <circle cx="23.5" cy="24.5" r="1.9" fill="#A83844"/>
+          </svg>
+        </div>
+        <div>
+          <div class="hero-eyebrow">✦ 2027 · Merry Christmas &amp; Grace</div>
+          <h1 class="hero-title serif">신창제일교회 한나여전도회</h1>
+          <p class="hero-sub">서기 기록 수첩 · 회의록 · 명단 · 출석 · 사업계획 · 예산기록</p>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <button id="installAppBtn" class="icon-pill" type="button" style="display:none;" title="휴대폰 홈 화면에 앱으로 설치">
+          <span>📲</span><span class="pill-text">앱 설치</span>
+        </button>
+        <button id="snowToggleBtn" class="icon-pill" type="button" title="눈송이 효과 켜기/끄기">
+          <span>❄</span><span class="pill-text">눈송이</span>
+        </button>
+        <a id="sheetLinkBtn" class="icon-pill" href="#" target="_blank" rel="noopener" style="display:none;" title="연결된 구글 시트 열기">
+          <span>📊</span><span class="pill-text">시트</span>
+        </a>
+        <a id="driveLinkBtn" class="icon-pill" href="#" target="_blank" rel="noopener" style="display:none;" title="연결된 구글 드라이브 폴더 열기">
+          <span>📁</span><span class="pill-text">드라이브</span>
+        </a>
+        <button id="lockAppBtn" class="icon-pill" type="button" title="앱 잠그기">
+          <span>🔒</span><span class="pill-text">잠금</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Desktop Navigation -->
+    <nav class="desktop-nav" aria-label="주요 메뉴">
+      <button class="nav-tab active" data-tab="home" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>
+        <span>홈</span>
+      </button>
+      <button class="nav-tab" data-tab="meetings" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+        <span>회의록·출석</span>
+      </button>
+      <button class="nav-tab" data-tab="members" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5"/><path d="M16 7.5a3 3 0 0 1 0 5.8M18.5 13.8c1.9.7 3 2.3 3 4.2"/></svg>
+        <span>명단</span>
+      </button>
+      <button class="nav-tab" data-tab="plans" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h3M13 14h3M8 18h3"/></svg>
+        <span>사업계획</span>
+      </button>
+      <button class="nav-tab" data-tab="budgets" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6h16a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1z"/><path d="M3 10h18M15 14h2"/></svg>
+        <span>예산기록</span>
+      </button>
+    </nav>
+
+    <!-- HOME VIEW -->
+    <section id="view-home" class="view-section active">
+      <div class="season-verse">
+        <p class="verse-text serif">“지극히 높은 곳에서는 하나님께 영광이요 땅에서는 하나님이 기뻐하신 사람들 중에 평화로다”</p>
+        <span class="verse-ref">누가복음 2:14</span>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card" data-goto="members">
+          <div class="stat-label">등록 회원</div>
+          <div class="stat-value"><span id="statMembers">0</span><span class="stat-unit">명</span></div>
+        </div>
+        <div class="stat-card berry" data-goto="meetings">
+          <div class="stat-label">기록된 회의</div>
+          <div class="stat-value"><span id="statMeetings">0</span><span class="stat-unit">건</span></div>
+        </div>
+        <div class="stat-card gold" data-goto="plans">
+          <div class="stat-label">사업계획</div>
+          <div class="stat-value"><span id="statPlans">0</span><span class="stat-unit">건</span></div>
+        </div>
+        <div class="stat-card" data-goto="budgets">
+          <div class="stat-label">예산 메모</div>
+          <div class="stat-value"><span id="statBudgets">0</span><span class="stat-unit">건</span></div>
+        </div>
+      </div>
+
+      <div class="dashboard-cols">
+        <div class="card">
+          <div class="card-title">
+            <span class="serif">최근 회의록</span>
+            <button class="btn btn-link" type="button" data-goto="meetings">전체 보기 →</button>
+          </div>
+          <div id="homeRecentMeetings" class="item-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">
+            <span class="serif">예정·진행 사업계획</span>
+            <button class="btn btn-link" type="button" data-goto="plans">전체 보기 →</button>
+          </div>
+          <div id="homeUpcomingPlans" class="item-list"></div>
+        </div>
+      </div>
+
+      <div id="homeBirthdayCard" class="card" style="display:none;">
+        <div class="card-title">
+          <span class="serif">🎂 이번 달 생일 회원</span>
+        </div>
+        <div id="homeBirthdayList" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
+      </div>
+    </section>
+
+    <!-- MEETINGS VIEW -->
+    <section id="view-meetings" class="view-section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title serif"><span class="star-dot">✦</span> 회의록 · 출석체크</h2>
+          <p class="section-sub">날짜별 회의 내용과 출석/결석 체크, 종이 회의록 사진을 한곳에 보관합니다.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary" type="button" id="newMeetingBtn">+ 새 회의록 작성</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input id="meetingSearch" class="search-input" type="search" placeholder="제목, 안건, 결정사항 검색..." />
+      </div>
+
+      <div id="meetingsList" class="item-list"></div>
+    </section>
+
+    <!-- MEMBERS VIEW -->
+    <section id="view-members" class="view-section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title serif"><span class="star-dot">✦</span> 전도회 명단</h2>
+          <p class="section-sub">이름, 연락처, 생년월일, 직책(임원 여부)을 안전하게 기록합니다.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-outline" type="button" id="printMembersBtn">인쇄·PDF</button>
+          <button class="btn btn-gold" type="button" id="openMemberImportBtn">📷 사진으로 추가·업데이트</button>
+          <button class="btn btn-primary" type="button" id="newMemberBtn">+ 회원 추가</button>
+        </div>
+      </div>
+
+      <!-- 날짜별 명단 기준 선택 / 이력 바 -->
+      <div class="roster-version-bar">
+        <div class="roster-version-left">
+          <span class="roster-version-label">📅 기준 명단</span>
+          <select id="memberVersionSelect" class="select-input" style="width:auto;min-width:220px;height:38px;"></select>
+        </div>
+        <div class="roster-version-actions">
+          <button id="saveSnapshotBtn" class="btn btn-outline btn-sm" type="button">현재 명단 날짜 저장</button>
+        </div>
+      </div>
+
+      <div id="snapshotNoticeBar" class="snapshot-notice" style="display:none;">
+        <div id="snapshotNoticeText" style="font-size:13px;font-weight:600;"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="restoreSnapshotBtn" class="btn btn-primary btn-sm" type="button">이 날짜로 복원</button>
+          <button id="deleteSnapshotBtn" class="btn btn-danger btn-sm" type="button">이력 삭제</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input id="memberSearch" class="search-input" type="search" placeholder="이름, 연락처, 직책 검색..." />
+        <select id="memberRoleFilter" class="select-input" style="width:auto;min-width:130px;">
+          <option value="ALL">전체 직책</option>
+          <option value="EXEC">임원만</option>
+          <option value="일반회원">일반회원</option>
+        </select>
+      </div>
+
+      <div id="membersList" class="members-grid"></div>
+    </section>
+
+    <!-- BUSINESS PLANS VIEW -->
+    <section id="view-plans" class="view-section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title serif"><span class="star-dot">✦</span> 2027 사업계획</h2>
+          <p class="section-sub">목록 보기와 캘린더 보기를 자유롭게 전환하며 연간 계획을 기록합니다.</p>
+        </div>
+        <div class="head-actions">
+          <div class="segmented" role="tablist">
+            <button id="planListModeBtn" class="seg-btn active" type="button">목록 보기</button>
+            <button id="planCalModeBtn" class="seg-btn" type="button">캘린더 보기</button>
+          </div>
+          <button class="btn btn-gold" type="button" id="printPlansBtn">인쇄·PDF</button>
+          <button class="btn btn-primary" type="button" id="newPlanBtn">+ 사업계획 추가</button>
+        </div>
+      </div>
+
+      <div id="plansListWrap">
+        <div class="toolbar">
+          <select id="planMonthFilter" class="select-input" style="width:auto;min-width:130px;">
+            <option value="ALL">전체 월</option>
+          </select>
+          <select id="planStatusFilter" class="select-input" style="width:auto;min-width:120px;">
+            <option value="ALL">전체 상태</option>
+            <option value="예정">예정</option>
+            <option value="진행">진행</option>
+            <option value="완료">완료</option>
+          </select>
+        </div>
+        <div id="plansList" class="item-list"></div>
+      </div>
+
+      <div id="plansCalendarWrap" class="card" style="display:none;">
+        <div class="cal-header">
+          <button class="btn btn-outline btn-sm" type="button" id="calPrevBtn">◀ 이전 달</button>
+          <div id="calMonthLabel" class="cal-month-label serif">2027년 1월</div>
+          <button class="btn btn-outline btn-sm" type="button" id="calNextBtn">다음 달 ▶</button>
+        </div>
+        <div id="calUndatedBox" class="cal-undated" style="display:none;">
+          <div class="cal-undated-title">날짜 미정 (이달의 계획)</div>
+          <div id="calUndatedChips" class="cal-undated-chips"></div>
+        </div>
+        <div id="calGrid" class="cal-grid"></div>
+      </div>
+    </section>
+
+    <!-- BUDGET RECORDS VIEW -->
+    <section id="view-budgets" class="view-section">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title serif"><span class="star-dot">✦</span> 예산기록</h2>
+          <p class="section-sub">자유 메모와 회계님이 전달해 준 결산표 사진을 간편하게 보관합니다.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary" type="button" id="newBudgetBtn">+ 예산 메모 추가</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input id="budgetSearch" class="search-input" type="search" placeholder="제목, 메모 검색..." />
+      </div>
+
+      <div id="budgetsList" class="item-list"></div>
+    </section>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" aria-label="모바일 하단 메뉴">
+    <button class="mobile-nav-btn active" data-tab="home" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>
+      <span>홈</span>
+    </button>
+    <button class="mobile-nav-btn" data-tab="meetings" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+      <span>회의록</span>
+    </button>
+    <button class="mobile-nav-btn" data-tab="members" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5"/><path d="M16 7.5a3 3 0 0 1 0 5.8M18.5 13.8c1.9.7 3 2.3 3 4.2"/></svg>
+      <span>명단</span>
+    </button>
+    <button class="mobile-nav-btn" data-tab="plans" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h3M13 14h3M8 18h3"/></svg>
+      <span>사업계획</span>
+    </button>
+    <button class="mobile-nav-btn" data-tab="budgets" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6h16a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1z"/><path d="M3 10h18M15 14h2"/></svg>
+      <span>예산기록</span>
+    </button>
+  </nav>
+
+  <!-- MEMBER PHOTO IMPORT MODAL -->
+  <div id="memberImportModal" class="modal-backdrop">
+    <div class="modal wide">
+      <div class="modal-header">
+        <h3 class="modal-title serif">📷 사진으로 명단 가져오기</h3>
+        <button class="modal-close" type="button" data-close="memberImportModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="ocr-engine-bar">
+          <span id="ocrEngineBadge" class="badge badge-pine">Google Drive 한국어 OCR (기본 · 무료)</span>
+          <button id="toggleOcrSettingsBtn" class="btn btn-outline btn-sm" type="button">✨ AI 정밀 인식 설정</button>
+        </div>
+
+        <!-- 반영 방식: 추가 vs 전체 업데이트 -->
+        <div class="ocr-mode-card">
+          <div class="ocr-mode-head">
+            <span style="font-size:13px;font-weight:700;color:var(--pine-deep);">반영 방식</span>
+            <div class="segmented" role="tablist">
+              <button id="ocrModeAddBtn" class="seg-btn active" type="button">기존 명단에 추가</button>
+              <button id="ocrModeReplaceBtn" class="seg-btn" type="button">전체 업데이트 (날짜 기록)</button>
+            </div>
+          </div>
+          <div id="ocrReplaceMeta" style="display:none;margin-top:10px;">
+            <div class="form-row">
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="ocrEffectiveDate">기준 날짜 *</label>
+                <input id="ocrEffectiveDate" class="text-input" type="date" style="height:38px;" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="ocrSnapshotTitle">명단 제목 (선택)</label>
+                <input id="ocrSnapshotTitle" class="text-input" type="text" style="height:38px;" placeholder="예: 2027년 1월 정기 명단" />
+              </div>
+            </div>
+            <div class="form-hint" style="margin-top:6px;">
+              사진 속 명단으로 현재 명단을 갱신하고, 기존 명단 이력은 <b>날짜별 기록</b>에 안전하게 보관됩니다. (기존 출석 기록은 그대로 유지돼요!)
+            </div>
+          </div>
+        </div>
+
+        <div id="ocrSettingsBox" class="ocr-settings-box" style="display:none;">
+          <div style="font-size:13px;font-weight:700;color:var(--pine-deep);margin-bottom:4px;">
+            손글씨·복잡한 표 정밀 인식 (선택: Gemini API 키)
+          </div>
+          <p class="form-hint" style="margin:0 0 8px;">
+            기본 Google Drive OCR은 인쇄된 명단에 강합니다. 손글씨 명단도 아주 정확히 읽고 싶으시면
+            무료 Gemini API 키를 여기 입력해 주세요. (GitHub에는 저장되지 않고 내 GAS 스크립트 속성에만 보관됩니다.)
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="geminiApiKeyInput" class="text-input" type="password" style="flex:1;min-width:180px;height:38px;" placeholder="AIza... (비워두고 저장하면 해제)" />
+            <button id="saveGeminiKeyBtn" class="btn btn-primary btn-sm" type="button">키 저장</button>
+          </div>
+          <div id="geminiKeyStatus" class="form-hint" style="margin-top:6px;"></div>
+        </div>
+
+        <label class="ocr-dropzone" for="memberImportPhotoInput">
+          <input id="memberImportPhotoInput" type="file" accept="image/*" multiple style="display:none;" />
+          <div style="font-size:28px;margin-bottom:4px;">📸</div>
+          <div style="font-size:15px;font-weight:700;color:var(--pine-deep);">기존 명단 사진 찍기 / 앨범에서 선택</div>
+          <div style="font-size:12.5px;color:var(--text-sub);margin-top:3px;">
+            여러 장이면 한꺼번에 선택할 수 있어요 · 글자가 똑바로, 밝게 나오게 찍으면 정확도가 올라갑니다.
+          </div>
+        </label>
+
+        <div id="ocrWarningBox" class="ocr-warning" style="display:none;"></div>
+
+        <div id="ocrResultWrap" style="display:none;">
+          <div class="ocr-result-toolbar">
+            <div id="ocrSummary" class="att-summary">총 0명 인식 · 0명 선택됨</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button id="ocrUncheckDupBtn" class="btn btn-outline btn-sm" type="button">중복 제외</button>
+              <button id="ocrAddBlankRowBtn" class="btn btn-outline btn-sm" type="button">+ 행 추가</button>
+              <button id="ocrToggleRawBtn" class="btn btn-outline btn-sm" type="button">원본 텍스트</button>
+            </div>
+          </div>
+
+          <pre id="ocrRawBox" class="ocr-raw-box" style="display:none;"></pre>
+          <div id="ocrDiffSummary" class="ocr-diff-bar" style="display:none;"></div>
+          <div id="ocrRowsList" class="ocr-rows-list"></div>
+          <p class="form-hint" style="margin-top:8px;">
+            인식된 내용을 가볍게 확인·수정한 뒤 아래 <b>명단에 일괄 등록</b> 버튼을 눌러 주세요.
+          </p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="ocrClearBtn" class="btn btn-outline btn-sm" type="button" style="display:none;">결과 비우기</button>
+        <div class="modal-footer-right">
+          <button class="btn btn-outline" type="button" data-close="memberImportModal">닫기</button>
+          <button id="ocrCommitBtn" class="btn btn-primary" type="button" disabled>명단에 일괄 등록</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MEMBER SNAPSHOT MODAL -->
+  <div id="memberSnapshotModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title serif">📅 현재 명단 날짜로 저장</h3>
+        <button class="modal-close" type="button" data-close="memberSnapshotModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="snapDate">기준 날짜 *</label>
+            <input id="snapDate" class="text-input" type="date" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="snapTitle">명단 제목</label>
+            <input id="snapTitle" class="text-input" type="text" placeholder="예: 2027년 1월 정기 명단" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="snapNote">메모 (선택)</label>
+          <input id="snapNote" class="text-input" type="text" placeholder="예: 신입회원 2명 반영" />
+        </div>
+        <div id="snapPreviewHint" class="form-hint"></div>
+      </div>
+      <div class="modal-footer">
+        <div class="modal-footer-right">
+          <button class="btn btn-outline" type="button" data-close="memberSnapshotModal">취소</button>
+          <button id="confirmSaveSnapshotBtn" class="btn btn-primary" type="button">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MEMBER MODAL -->
+  <div id="memberModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="memberModalTitle" class="modal-title serif">회원 추가</h3>
+        <button class="modal-close" type="button" data-close="memberModal">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="memId" />
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="memName">이름 *</label>
+            <input id="memName" class="text-input" type="text" placeholder="예: 김한나" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="memRole">직책</label>
+            <select id="memRole" class="select-input">
+              <option value="일반회원">일반회원</option>
+              <option value="회장">회장</option>
+              <option value="부회장">부회장</option>
+              <option value="총무">총무</option>
+              <option value="회계">회계</option>
+              <option value="서기">서기</option>
+              <option value="임원">임원</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="memPhone">연락처</label>
+            <input id="memPhone" class="text-input" type="tel" placeholder="010-0000-0000" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="memBirthDate">생년월일 (생년만 입력 가능)</label>
+            <input id="memBirthDate" class="text-input" type="text" placeholder="예: 1972-03-15 또는 1972" />
+            <div class="form-hint">생년만 알아도 <b>1972</b>, <b>72년생</b>처럼 적으실 수 있어요.</div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="memNote">비고 (선택)</label>
+          <input id="memNote" class="text-input" type="text" placeholder="간단한 메모가 있다면 적어주세요" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="deleteMemberBtn" class="btn btn-danger" type="button" style="display:none;">삭제</button>
+        <div class="modal-footer-right">
+          <button class="btn btn-outline" type="button" data-close="memberModal">취소</button>
+          <button id="saveMemberBtn" class="btn btn-primary" type="button">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MEETING MODAL -->
+  <div id="meetingModal" class="modal-backdrop">
+    <div class="modal wide">
+      <div class="modal-header">
+        <h3 id="meetingModalTitle" class="modal-title serif">새 회의록 작성</h3>
+        <button class="modal-close" type="button" data-close="meetingModal">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="mtgId" />
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="mtgDate">회의 날짜 *</label>
+            <input id="mtgDate" class="text-input" type="date" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="mtgTitle">회의 제목 *</label>
+            <input id="mtgTitle" class="text-input" type="text" placeholder="예: 1월 월례회" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">출석체크 (출석 / 결석)</label>
+          <div class="att-box">
+            <div class="att-toolbar">
+              <div id="attSummary" class="att-summary">출석 0 / 결석 0</div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-outline btn-sm" type="button" id="attAllPresentBtn">전체 출석</button>
+                <button class="btn btn-outline btn-sm" type="button" id="attAllAbsentBtn">전체 결석</button>
+              </div>
+            </div>
+            <div id="attGrid" class="att-grid"></div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="mtgAgenda">안건</label>
+          <textarea id="mtgAgenda" class="textarea-input" style="min-height:70px;" placeholder="오늘 다룬 안건을 적어주세요"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="mtgContent">회의 내용</label>
+          <textarea id="mtgContent" class="textarea-input" style="min-height:110px;" placeholder="논의된 주요 내용을 기록해 주세요"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="mtgDecisions">결정사항</label>
+          <textarea id="mtgDecisions" class="textarea-input" style="min-height:80px;" placeholder="결정된 내용 및 다음 일정 등을 적어주세요"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">사진 첨부 (종이 회의록 · 화이트보드)</label>
+          <div class="photo-upload-bar">
+            <label class="btn btn-gold btn-sm" style="cursor:pointer;">
+              <span>📷 사진 추가</span>
+              <input id="mtgPhotoInput" type="file" accept="image/*" multiple style="display:none;" />
+            </label>
+            <span class="form-hint" style="margin:0;">구글 드라이브(회의록사진 폴더)에 비공개로 저장됩니다.</span>
+          </div>
+          <div id="mtgPhotoGrid" class="photo-grid"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="deleteMeetingBtn" class="btn btn-danger btn-sm" type="button" style="display:none;">삭제</button>
+          <button id="copyMeetingBtn" class="btn btn-gold btn-sm" type="button">카톡 복사</button>
+          <button id="printMeetingBtn" class="btn btn-outline btn-sm" type="button">인쇄·PDF</button>
+        </div>
+        <div class="modal-footer-right">
+          <button class="btn btn-outline" type="button" data-close="meetingModal">닫기</button>
+          <button id="saveMeetingBtn" class="btn btn-primary" type="button">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PLAN MODAL -->
+  <div id="planModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="planModalTitle" class="modal-title serif">사업계획 추가</h3>
+        <button class="modal-close" type="button" data-close="planModal">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="plnId" />
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="plnYearMonth">시기 (년-월) *</label>
+            <input id="plnYearMonth" class="text-input" type="month" value="2027-01" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="plnDate">구체적 날짜 (선택)</label>
+            <input id="plnDate" class="text-input" type="date" />
+            <div class="form-hint">비워두면 캘린더 상단 '날짜 미정'에 표시됩니다.</div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="plnTitle">사업명 *</label>
+            <input id="plnTitle" class="text-input" type="text" placeholder="예: 봄맞이 전도회 야외예배" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="plnStatus">상태</label>
+            <select id="plnStatus" class="select-input">
+              <option value="예정">예정</option>
+              <option value="진행">진행</option>
+              <option value="완료">완료</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="plnDescription">내용 / 메모</label>
+          <textarea id="plnDescription" class="textarea-input" placeholder="장소, 준비물, 참고 사항 등을 자유롭게 적어주세요"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="deletePlanBtn" class="btn btn-danger" type="button" style="display:none;">삭제</button>
+        <div class="modal-footer-right">
+          <button class="btn btn-outline" type="button" data-close="planModal">취소</button>
+          <button id="savePlanBtn" class="btn btn-primary" type="button">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BUDGET MODAL -->
+  <div id="budgetModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="budgetModalTitle" class="modal-title serif">예산 메모 추가</h3>
+        <button class="modal-close" type="button" data-close="budgetModal">×</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="bdgId" />
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="bdgDate">날짜 *</label>
+            <input id="bdgDate" class="text-input" type="date" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="bdgTitle">제목 *</label>
+            <input id="bdgTitle" class="text-input" type="text" placeholder="예: 1분기 결산표 기록" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="bdgMemo">자유 메모</label>
+          <textarea id="bdgMemo" class="textarea-input" style="min-height:130px;" placeholder="회계님이 전달해 준 내용이나 기억해 둘 사항을 편하게 적어주세요"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">결산표 사진 첨부</label>
+          <div class="photo-upload-bar">
+            <label class="btn btn-gold btn-sm" style="cursor:pointer;">
+              <span>📷 사진 추가</span>
+              <input id="bdgPhotoInput" type="file" accept="image/*" multiple style="display:none;" />
+            </label>
+            <span class="form-hint" style="margin:0;">구글 드라이브(예산결산사진 폴더)에 선명하게 보관됩니다.</span>
+          </div>
+          <div id="bdgPhotoGrid" class="photo-grid"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="deleteBudgetBtn" class="btn btn-danger" type="button" style="display:none;">삭제</button>
+        <div class="modal-footer-right">
+          <button class="btn btn-outline" type="button" data-close="budgetModal">닫기</button>
+          <button id="saveBudgetBtn" class="btn btn-primary" type="button">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRINT PREVIEW MODAL -->
+  <div id="printModal" class="modal-backdrop">
+    <div class="modal wide">
+      <div class="modal-header no-print">
+        <h3 id="printModalTitle" class="modal-title serif">인쇄 / PDF 저장 미리보기</h3>
+        <button class="modal-close" type="button" data-close="printModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="printDoc" class="print-doc"></div>
+      </div>
+      <div class="modal-footer no-print">
+        <span style="font-size:12px;color:var(--text-muted);">인쇄 창에서 대상 'PDF로 저장'을 선택하면 PDF 파일로 보관할 수 있어요.</span>
+        <div class="modal-footer-right">
+          <button class="btn btn-outline" type="button" data-close="printModal">닫기</button>
+          <button id="doPrintBtn" class="btn btn-primary" type="button">인쇄 / PDF 저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INSTALL GUIDE MODAL (iOS / Desktop) -->
+  <div id="installGuideModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title serif">📲 휴대폰에 앱으로 설치하기</h3>
+        <button class="modal-close" type="button" data-close="installGuideModal">×</button>
+      </div>
+      <div class="modal-body" style="font-size:14px;line-height:1.7;">
+        <div class="card" style="margin-bottom:10px;background:var(--surface-soft);">
+          <strong style="color:var(--pine-deep);">아이폰 (Safari)</strong>
+          <ol style="margin:6px 0 0;padding-left:20px;">
+            <li>화면 하단의 <b>공유 버튼 (□↑)</b> 을 눌러주세요.</li>
+            <li>아래로 내려 <b>「홈 화면에 추가」</b> 를 선택하세요.</li>
+            <li>오른쪽 위 <b>추가</b> 를 누르면 진짜 앱처럼 바탕화면에 생깁니다!</li>
+          </ol>
+        </div>
+        <div class="card" style="margin-bottom:0;background:var(--surface-soft);">
+          <strong style="color:var(--pine-deep);">갤럭시 / 안드로이드 (Chrome · 삼성 인터넷)</strong>
+          <ol style="margin:6px 0 0;padding-left:20px;">
+            <li>오른쪽 위(또는 아래) <b>메뉴 (⋮)</b> 를 눌러주세요.</li>
+            <li><b>「홈 화면에 추가」</b> 또는 <b>「앱 설치」</b> 를 선택하세요.</li>
+          </ol>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="modal-footer-right">
+          <button class="btn btn-primary" type="button" data-close="installGuideModal">확인</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX -->
+  <div id="lightbox" class="lightbox">
+    <img id="lightboxImg" src="" alt="첨부 사진 확대 보기" />
+    <div class="lightbox-bar">
+      <a id="lightboxDriveLink" class="btn btn-gold btn-sm" href="#" target="_blank" rel="noopener">드라이브에서 열기</a>
+      <button id="lightboxCloseBtn" class="btn btn-outline btn-sm" type="button">닫기</button>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
