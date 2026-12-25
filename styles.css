@@ -1467,6 +1467,21 @@
     white-space: pre-wrap;
     margin: 0;
   }
+  .print-appendix {
+    margin-top: 26px;
+    padding-top: 18px;
+    border-top: 2px dashed #C8BFB0;
+  }
+  .print-appendix-summary {
+    text-align: right;
+    font-size: 13px;
+    font-weight: 700;
+    color: #1E4331;
+    margin-top: 10px;
+  }
+  .print-att-present { color: #1E4331; font-weight: 700; }
+  .print-att-absent { color: #8C2F39; font-weight: 700; }
+  .print-att-none { color: #888888; }
 
   /* Toast & Loading Overlay */
   .toast {
@@ -1953,5 +1968,12 @@
     .print-table tr {
       break-inside: avoid;
       page-break-inside: avoid;
+    }
+    .print-appendix {
+      page-break-before: always;
+      break-before: page;
+      margin-top: 0 !important;
+      padding-top: 0 !important;
+      border-top: none !important;
     }
   }

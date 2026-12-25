@@ -1833,6 +1833,11 @@
     }
 
     function openMeetingPrint(m, attRows) {
+      const attMap = {};
+      attRows.forEach(function (a) {
+        if (a && a.memberId && a.status) attMap[a.memberId] = a.status;
+      });
+
       const presentNames = [];
       const absentNames = [];
       attRows.forEach(function (a) {
@@ -1845,6 +1850,22 @@
         '출석 ' + presentNames.length + '명' + (presentNames.length ? ' (' + presentNames.join(', ') + ')' : '') +
         ' / 결석 ' + absentNames.length + '명' + (absentNames.length ? ' (' + absentNames.join(', ') + ')' : '');
       const photoIds = Array.isArray(m.photos) ? m.photos.filter(Boolean) : [];
+
+      // [별첨] 참석자 명단 (전체 재적 회원 기준: 임원 우선 -> 가나다 순)
+      const sortedMembers = sortMembers(state.members);
+      const rosterSummary =
+        '재적 ' + sortedMembers.length + '명 · 출석 ' + presentNames.length + '명 · 결석 ' + absentNames.length + '명';
+      const appendixRows = sortedMembers.map(function (mem, idx) {
+        const st = attMap[mem.id] || '미체크';
+        return [
+          String(idx + 1),
+          mem.name || '',
+          mem.role || '일반회원',
+          mem.phone || '-',
+          st,
+          mem.note || '',
+        ];
+      });
 
       state.activePrintPayload = {
         fileName: '회의록_' + (m.date || todayStr()) + '_' + (m.title || '기록'),
@@ -1859,6 +1880,15 @@
           ['결정사항', m.decisions || '-'],
         ],
         photoFileIds: photoIds,
+        appendix: sortedMembers.length > 0
+          ? {
+              title: '[별첨] 참석자 명단',
+              subtitle: (formatDateKr(m.date) || '-') + ' · ' + (m.title || '회의'),
+              tableHeader: ['번호', '이름', '직책', '연락처', '출석 여부', '비고'],
+              rows: appendixRows,
+              summary: rosterSummary,
+            }
+          : null,
       };
 
       const photosHtml = photoIds.length
@@ -1869,6 +1899,40 @@
                 ? '<div style="margin-bottom:10px;text-align:center;"><img src="' + cached.dataUrl + '" style="max-width:100%;max-height:360px;border:1px solid #DDD;border-radius:6px;" /></div>'
                 : '<div style="font-size:12px;color:#777;margin-bottom:6px;">(미리보기 사진 로딩 중 · <b>PDF 파일 저장</b> 시 구글 드라이브에서 자동 포함됩니다)</div>';
             }).join('') +
+          '</div>'
+        : '';
+
+      const appendixHtml = sortedMembers.length > 0
+        ? '<div class="print-appendix">' +
+            '<h1 class="serif" style="font-size:18px;">[별첨] 참석자 명단</h1>' +
+            '<div class="print-sub">' + esc(formatDateKr(m.date) || '-') + ' · ' + esc(m.title || '회의') + '</div>' +
+            '<table class="print-table">' +
+              '<thead><tr>' +
+                '<th style="width:44px;text-align:center;">번호</th>' +
+                '<th style="width:88px;">이름</th>' +
+                '<th style="width:82px;">직책</th>' +
+                '<th style="width:130px;">연락처</th>' +
+                '<th style="width:74px;text-align:center;">출석</th>' +
+                '<th>비고</th>' +
+              '</tr></thead>' +
+              '<tbody>' +
+                sortedMembers.map(function (mem, idx) {
+                  const st = attMap[mem.id] || '미체크';
+                  const stCls = st === '출석' ? 'print-att-present' : st === '결석' ? 'print-att-absent' : 'print-att-none';
+                  return (
+                    '<tr>' +
+                      '<td style="text-align:center;">' + (idx + 1) + '</td>' +
+                      '<td style="font-weight:700;">' + esc(mem.name || '') + '</td>' +
+                      '<td>' + esc(mem.role || '일반회원') + '</td>' +
+                      '<td>' + esc(mem.phone || '-') + '</td>' +
+                      '<td style="text-align:center;" class="' + stCls + '">' + esc(st) + '</td>' +
+                      '<td>' + esc(mem.note || '') + '</td>' +
+                    '</tr>'
+                  );
+                }).join('') +
+              '</tbody>' +
+            '</table>' +
+            '<div class="print-appendix-summary">' + esc(rosterSummary) + '</div>' +
           '</div>'
         : '';
 
@@ -1884,7 +1948,8 @@
           '<tr><th>회의 내용</th><td><p class="print-section-text">' + esc(m.content || '-') + '</p></td></tr>' +
           '<tr><th>결정사항</th><td><p class="print-section-text">' + esc(m.decisions || '-') + '</p></td></tr>' +
         '</table>' +
-        photosHtml;
+        photosHtml +
+        appendixHtml;
       openModal('printModal');
     }
 
@@ -2704,6 +2769,11 @@
               '.print-table th,.print-table td{border:1px solid #c8bfb0;padding:8px 10px;text-align:left;vertical-align:top;}' +
               '.print-table th{background:#f4efe6;color:#1E4331;font-weight:700;width:110px;}' +
               '.print-section-text{white-space:pre-wrap;margin:0;}' +
+              '.print-appendix{page-break-before:always;break-before:page;}' +
+              '.print-appendix-summary{text-align:right;font-size:13px;font-weight:700;color:#1E4331;margin-top:10px;}' +
+              '.print-att-present{color:#1E4331;font-weight:700;}' +
+              '.print-att-absent{color:#8C2F39;font-weight:700;}' +
+              '.print-att-none{color:#888;}' +
               'tr{break-inside:avoid;page-break-inside:avoid;}' +
               '@page{size:A4;margin:14mm;}' +
               '</style></head><body>' +
