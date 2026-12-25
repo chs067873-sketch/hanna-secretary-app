@@ -1736,6 +1736,47 @@
     min-width: 220px;
     height: 38px;
   }
+  /* Clear Attendance Book Section inside Meeting Modal */
+  .att-section-card {
+    border: 1.5px solid rgba(30, 67, 49, 0.28);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--surface);
+    margin-bottom: 16px;
+    box-shadow: var(--shadow-sm);
+  }
+  .att-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    background: var(--pine-soft);
+    border-bottom: 1px solid rgba(30, 67, 49, 0.16);
+    padding: 10px 13px;
+  }
+  .att-section-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--pine-deep);
+  }
+  .att-sync-pill {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--pine);
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(30, 67, 49, 0.20);
+    border-radius: 999px;
+    padding: 2px 8px;
+  }
+  .att-section-body {
+    padding: 12px;
+    background: var(--surface-soft);
+  }
+
   /* AI Meeting Minutes Panel */
   .ai-minutes-card {
     background: linear-gradient(155deg, #F4F8F5 0%, #FBF6E8 100%);

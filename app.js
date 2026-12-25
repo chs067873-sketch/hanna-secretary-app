@@ -3195,6 +3195,11 @@
       $('openAnnualReportBtn').addEventListener('click', openAnnualReportPreview);
       $('settingsAnnualReportBtn').addEventListener('click', openAnnualReportPreview);
       $('openKakaoAttBtn').addEventListener('click', function () { openKakaoPasteModal('attendance'); });
+      $('goToAttBookBtn').addEventListener('click', function () {
+        saveMeetingDraftLocal();
+        closeModal('meetingModal');
+        switchTab('attendance');
+      });
       $('openKakaoMemberImportBtn').addEventListener('click', function () { openKakaoPasteModal('members'); });
       $('kakaoPasteApplyBtn').addEventListener('click', handleKakaoPasteApply);
       $('copyAllBirthdayBtn').addEventListener('click', function () {

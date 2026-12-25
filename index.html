@@ -648,9 +648,16 @@
           </div>
         </div>
 
-        <div class="form-group">
-          <label class="form-label">참석자 명단 체크 <span style="font-size:11.5px;font-weight:500;color:var(--text-muted);">(전체 출석부와 자동 연동)</span></label>
-          <div class="att-box">
+        <!-- 직관적인 회의록 출석부 칸 -->
+        <div class="att-section-card">
+          <div class="att-section-head">
+            <div class="att-section-title">
+              <span>📋 출석부</span>
+              <span class="att-sync-pill">전체 출석부 연동</span>
+            </div>
+            <button id="goToAttBookBtn" class="btn btn-link" type="button" style="font-weight:700;">전체 출석부 보기 →</button>
+          </div>
+          <div class="att-section-body">
             <div class="att-toolbar">
               <div id="attSummary" class="att-summary">출석 0 / 결석 0</div>
               <div style="display:flex;gap:5px;flex-wrap:wrap;">
@@ -660,7 +667,7 @@
                 <button class="btn btn-outline btn-sm" type="button" id="attClearAllBtn">초기화</button>
               </div>
             </div>
-            <input id="attMemberSearch" class="text-input" type="search" style="height:36px;margin-bottom:8px;font-size:13px;" placeholder="이름으로 빠르게 찾기... (항목을 눌러 바로 출석 체크)" />
+            <input id="attMemberSearch" class="text-input" type="search" style="height:38px;margin-bottom:8px;font-size:13.5px;" placeholder="이름으로 빠르게 찾기... (항목을 눌러 출석 체크)" />
             <div id="attGrid" class="att-grid"></div>
           </div>
         </div>
