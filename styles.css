@@ -2405,6 +2405,61 @@
     max-width: calc(100vw - 24px);
   }
 
+  /* Self-dev / Vibe Coding Request Tab */
+  .selfdev-input-card {
+    background: linear-gradient(155deg, #FFFFFF 0%, #FBF6E8 100%);
+    border: 1.5px solid rgba(184, 146, 74, 0.38);
+  }
+  .dev-cat-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .dev-cat-chip {
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text-sub);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .dev-cat-chip.active {
+    background: var(--pine);
+    color: #FFFFFF;
+    border-color: var(--pine);
+  }
+  .dev-prompt-box {
+    margin-top: 8px;
+    background: #F4EFE6;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 11px;
+    font-size: 12px;
+    color: var(--pine-deep);
+    white-space: pre-wrap;
+    line-height: 1.55;
+  }
+  .dev-status-btn {
+    cursor: pointer;
+    border: none;
+    font-family: inherit;
+  }
+  @media (max-width: 768px) {
+    .mobile-nav-btn {
+      font-size: 9.5px;
+      padding: 4px 1px;
+      min-width: 0;
+    }
+    .mobile-nav-btn svg {
+      width: 18px;
+      height: 18px;
+    }
+  }
+
   /* Print Styles (fixes mobile clipping & hidden meetingModal overlap) */
   @page {
     size: A4;

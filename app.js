@@ -46,6 +46,9 @@
       planOcrRawText: '',
       activePrintPayload: null,
       attBookSort: 'asc', // 'asc' | 'desc'
+      attBookMemberSort: 'age', // 'age' | 'role' | 'name'
+      devRequests: [],
+      devCategory: '화면·글씨',
       lastDeleted: null, // { type: 'member'|'meeting'|'plan'|'budget', label, data, attendance }
       kakaoPasteMode: 'attendance', // 'attendance' | 'members'
     };
@@ -362,7 +365,7 @@
       try {
         const params = new URLSearchParams(window.location.search);
         const startTab = params.get('tab');
-        if (['home', 'meetings', 'attendance', 'members', 'plans', 'budgets'].indexOf(startTab) !== -1) {
+        if (['home', 'meetings', 'attendance', 'members', 'plans', 'budgets', 'selfdev'].indexOf(startTab) !== -1) {
           state.currentTab = startTab;
           switchTab(startTab);
         }
@@ -435,6 +438,33 @@
         if (ra !== rb) return ra - rb;
         return (a.name || '').localeCompare(b.name || '', 'ko');
       });
+    }
+
+    function ageSortKey(birthDate) {
+      const n = normalizeBirthDateClient(birthDate || '');
+      if (/^\d{4}-\d{2}-\d{2}$/.test(n)) return n;
+      if (/^\d{4}-\d{2}$/.test(n)) return n + '-99';
+      if (/^\d{4}$/.test(n)) return n + '-99-99';
+      return '9999-99-99';
+    }
+
+    function sortMembersByAge(list) {
+      return list.slice().sort(function (a, b) {
+        const ka = ageSortKey(a.birthDate);
+        const kb = ageSortKey(b.birthDate);
+        if (ka !== kb) return ka.localeCompare(kb);
+        return (a.name || '').localeCompare(b.name || '', 'ko');
+      });
+    }
+
+    function sortMembersForAttendance(list) {
+      if (state.attBookMemberSort === 'role') return sortMembers(list);
+      if (state.attBookMemberSort === 'name') {
+        return list.slice().sort(function (a, b) {
+          return (a.name || '').localeCompare(b.name || '', 'ko');
+        });
+      }
+      return sortMembersByAge(list);
     }
 
     function showToast(msg) {
@@ -613,7 +643,7 @@
 
     /* ==================== 2027 Annual Record Booklet PDF ==================== */
     function openAnnualReportPreview() {
-      const members = sortMembers(state.members);
+      const members = sortMembersByAge(state.members);
       const meetings = state.meetings.slice().sort(function (a, b) {
         return (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
       });
@@ -884,6 +914,7 @@
         state.attendance = Array.isArray(data.attendance) ? data.attendance : [];
         state.plans = Array.isArray(data.plans) ? data.plans : [];
         state.budgets = Array.isArray(data.budgets) ? data.budgets : [];
+        state.devRequests = Array.isArray(data.devRequests) ? data.devRequests : [];
 
         if (state.meta && state.meta.spreadsheetUrl) {
           const sBtn = $('sheetLinkBtn');
@@ -911,6 +942,7 @@
       renderMembers();
       renderPlans();
       renderBudgets();
+      renderDevRequests();
     }
 
     /* ==================== Home View ==================== */
@@ -2158,7 +2190,7 @@
     }
 
     function renderAttendanceChecklist() {
-      const sorted = sortMembers(state.members);
+      const sorted = sortMembersForAttendance(state.members);
       const q = ($('attMemberSearch') ? $('attMemberSearch').value : '').trim().toLowerCase();
       const grid = $('attGrid');
       if (sorted.length === 0) {
@@ -2235,8 +2267,9 @@
 
       $('attSortAscBtn').classList.toggle('active', state.attBookSort === 'asc');
       $('attSortDescBtn').classList.toggle('active', state.attBookSort === 'desc');
+      if ($('attBookMemberSort')) $('attBookMemberSort').value = state.attBookMemberSort;
 
-      const allMembers = sortMembers(state.members);
+      const allMembers = sortMembersForAttendance(state.members);
       const allMeetingsChrono = state.meetings.slice().sort(function (a, b) {
         return (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
       });
@@ -2412,7 +2445,7 @@
     }
 
     function openAttendanceBookPrint() {
-      const members = sortMembers(state.members);
+      const members = sortMembersForAttendance(state.members);
       const meetings = state.meetings.slice().sort(function (a, b) {
         return (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
       });
@@ -2654,8 +2687,8 @@
         ' / 결석 ' + absentNames.length + '명' + (absentNames.length ? ' (' + absentNames.join(', ') + ')' : '');
       const photoIds = Array.isArray(m.photos) ? m.photos.filter(Boolean) : [];
 
-      // [별첨] 참석자 명단 (전체 재적 회원 기준: 임원 우선 -> 가나다 순)
-      const sortedMembers = sortMembers(state.members);
+      // [별첨] 참석자 명단 (기본 나이순: 연장자 먼저)
+      const sortedMembers = sortMembersForAttendance(state.members);
       const rosterSummary =
         '재적 ' + sortedMembers.length + '명 · 출석 ' + presentNames.length + '명 · 결석 ' + absentNames.length + '명';
       const appendixRows = sortedMembers.map(function (mem, idx) {
@@ -3464,6 +3497,11 @@
       // Attendance book controls
       $('attSortAscBtn').addEventListener('click', function () { state.attBookSort = 'asc'; renderAttendanceBook(); });
       $('attSortDescBtn').addEventListener('click', function () { state.attBookSort = 'desc'; renderAttendanceBook(); });
+      $('attBookMemberSort').addEventListener('change', function () {
+        state.attBookMemberSort = $('attBookMemberSort').value || 'age';
+        renderAttendanceBook();
+        renderAttendanceChecklist();
+      });
       $('attBookSearch').addEventListener('input', renderAttendanceBook);
       $('attBookRoleFilter').addEventListener('change', renderAttendanceBook);
       $('printAttBookBtn').addEventListener('click', openAttendanceBookPrint);
@@ -3477,6 +3515,36 @@
       });
       $('mtgSaveGeminiKeyBtn').addEventListener('click', handleSaveMtgGeminiKey);
       $('mtgRecordBtn').addEventListener('click', handleToggleMeetingRecording);
+
+      // Self-dev / Vibe Coding request controls
+      $('devCatChips').addEventListener('click', function (ev) {
+        const chip = ev.target.closest('[data-dev-cat]');
+        if (!chip) return;
+        state.devCategory = chip.dataset.devCat;
+        document.querySelectorAll('.dev-cat-chip').forEach(function (c) {
+          c.classList.toggle('active', c.dataset.devCat === state.devCategory);
+        });
+      });
+      $('devVoiceBtn').addEventListener('click', handleDevVoiceInput);
+      $('devPolishBtn').addEventListener('click', handlePolishDevPrompt);
+      $('devSaveBtn').addEventListener('click', handleSaveDevRequest);
+      $('devRequestsList').addEventListener('click', function (ev) {
+        const copyBtn = ev.target.closest('[data-dev-copy]');
+        if (copyBtn) {
+          const item = state.devRequests.find(function (x) { return x.id === copyBtn.dataset.devCopy; });
+          if (item) copyTextSafe(item.aiPrompt || buildDefaultVibePrompt(item.category, item.requestText));
+          return;
+        }
+        const stBtn = ev.target.closest('[data-dev-status]');
+        if (stBtn) {
+          handleCycleDevStatus(stBtn.dataset.devStatus);
+          return;
+        }
+        const delBtn = ev.target.closest('[data-dev-del]');
+        if (delBtn) {
+          handleDeleteDevRequest(delBtn.dataset.devDel);
+        }
+      });
 
       // Meeting draft autosave & live source summary on typing
       ['mtgDate', 'mtgTitle', 'mtgAgenda', 'mtgContent', 'mtgDecisions'].forEach(function (fid) {
@@ -3905,6 +3973,164 @@
       setTimeout(function () {
         document.body.style.overflow = prevOverflow;
       }, 400);
+    }
+
+    /* ==================== Self-Dev / Vibe Coding Request Tab ==================== */
+    function buildDefaultVibePrompt(category, requestText) {
+      return [
+        '[2027 신창제일교회 한나여전도회 서기 수첩 개선 요청]',
+        '- 분류: ' + (category || '버튼·기능'),
+        '- 어머님 요청: ' + (requestText || '').trim(),
+        '- 반영 기준: 모바일/PWA(장모님 친화 큰 글씨·단순 UI) 기준으로 Code.gs, index.html, styles.html, scripts.html을 수정한 뒤 build-pwa.js 실행, 두 GitHub 저장소 푸시 및 Apps Script 자동 배포까지 완료해 주세요.',
+      ].join('\n');
+    }
+
+    function renderDevRequests() {
+      const wrap = $('devRequestsList');
+      const countEl = $('devReqCount');
+      if (!wrap) return;
+      if (countEl) countEl.textContent = state.devRequests.length + '건';
+
+      if (state.devRequests.length === 0) {
+        wrap.innerHTML =
+          '<div class="empty-state"><div class="emoji">💡</div>아직 남겨 주신 요청이 없어요.<br/>불편한 점이나 바라는 기능을 편하게 적어주세요!</div>';
+        return;
+      }
+
+      wrap.innerHTML = state.devRequests.map(function (r) {
+        const badgeCls = r.status === '완료' ? 'badge-pine' : r.status === '개발중' ? 'badge-gold' : 'badge-gray';
+        const promptPreview = r.aiPrompt || buildDefaultVibePrompt(r.category, r.requestText);
+        return (
+          '<div class="record-card" style="cursor:default;">' +
+            '<div class="record-top">' +
+              '<div>' +
+                '<div class="record-date">' + esc(formatDateKr(r.date)) + ' · ' + esc(r.category || '버튼·기능') + '</div>' +
+                '<div style="font-size:15px;font-weight:700;color:var(--pine-deep);margin-top:3px;white-space:pre-line;">' + esc(r.requestText) + '</div>' +
+              '</div>' +
+              '<button type="button" class="badge ' + badgeCls + ' dev-status-btn" data-dev-status="' + esc(r.id) + '" title="눌러서 상태 변경">' + esc(r.status || '요청됨') + '</button>' +
+            '</div>' +
+            '<div class="dev-prompt-box">' + esc(promptPreview) + '</div>' +
+            '<div class="record-actions">' +
+              '<button type="button" class="btn btn-gold btn-sm" data-dev-copy="' + esc(r.id) + '">📋 바이브코딩 복사</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" data-dev-del="' + esc(r.id) + '">삭제</button>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    function handleDevVoiceInput() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showToast('이 기기에서는 키보드 아래 🎤 마이크 버튼을 눌러 말로 입력해 주세요!');
+        return;
+      }
+      const btn = $('devVoiceBtn');
+      const rec = new SR();
+      rec.lang = 'ko-KR';
+      rec.interimResults = false;
+      btn.textContent = '🔴 말씀해 주세요...';
+      rec.onresult = function (ev) {
+        const transcript = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+        if (transcript) {
+          const inp = $('devRequestInput');
+          inp.value = (inp.value ? inp.value + ' ' : '') + transcript;
+          showToast('말씀하신 내용을 입력했어요!');
+        }
+      };
+      rec.onerror = function () {
+        showToast('음성 인식을 시작하지 못했어요. 키보드 마이크를 이용해 주세요.');
+      };
+      rec.onend = function () {
+        btn.textContent = '🎤 말로 입력';
+      };
+      rec.start();
+    }
+
+    async function handlePolishDevPrompt() {
+      const requestText = ($('devRequestInput').value || '').trim();
+      if (!requestText) { showToast('먼저 요청 내용을 입력해 주세요.'); return; }
+      if (!state.ocrSettings.hasGeminiKey) {
+        showToast('AI 키가 없으면 기본 바이브코딩 문구로 바로 만들어 드려요!');
+        return;
+      }
+      setLoading(true, 'AI가 개발 지시문으로 다듬는 중입니다...');
+      try {
+        const res = await gasCall('polishDevPrompt', {
+          category: state.devCategory,
+          requestText: requestText,
+        });
+        const aiPrompt = (res && res.aiPrompt) || buildDefaultVibePrompt(state.devCategory, requestText);
+        const saved = await gasCall('saveDevRequest', {
+          date: todayStr(),
+          category: state.devCategory,
+          requestText: requestText,
+          aiPrompt: aiPrompt,
+          status: '요청됨',
+        });
+        state.devRequests.unshift(saved);
+        $('devRequestInput').value = '';
+        renderDevRequests();
+        showSuccessCheck('코딩 문구 저장 완료!');
+      } catch (err) {
+        showToast('다듬기 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleSaveDevRequest() {
+      const requestText = ($('devRequestInput').value || '').trim();
+      if (!requestText) { showToast('원하시는 기능이나 불편한 점을 적어주세요.'); return; }
+      const aiPrompt = buildDefaultVibePrompt(state.devCategory, requestText);
+      setLoading(true, '개선 요청을 저장하고 있습니다...');
+      try {
+        const saved = await gasCall('saveDevRequest', {
+          date: todayStr(),
+          category: state.devCategory,
+          requestText: requestText,
+          aiPrompt: aiPrompt,
+          status: '요청됨',
+        });
+        state.devRequests.unshift(saved);
+        $('devRequestInput').value = '';
+        renderDevRequests();
+        showSuccessCheck('요청이 저장됐어요!');
+      } catch (err) {
+        showToast('저장 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function handleCycleDevStatus(reqId) {
+      const item = state.devRequests.find(function (x) { return x.id === reqId; });
+      if (!item) return;
+      const next = item.status === '요청됨' ? '개발중' : item.status === '개발중' ? '완료' : '요청됨';
+      try {
+        const saved = await gasCall('saveDevRequest', Object.assign({}, item, { status: next }));
+        const idx = state.devRequests.findIndex(function (x) { return x.id === reqId; });
+        if (idx >= 0) state.devRequests[idx] = saved;
+        renderDevRequests();
+        showToast('상태 변경: ' + next);
+      } catch (err) {
+        showToast('상태 변경 오류: ' + err.message);
+      }
+    }
+
+    async function handleDeleteDevRequest(reqId) {
+      if (!confirm('이 요청을 삭제할까요?')) return;
+      setLoading(true, '삭제하는 중입니다...');
+      try {
+        await gasCall('deleteDevRequest', reqId);
+        state.devRequests = state.devRequests.filter(function (x) { return x.id !== reqId; });
+        renderDevRequests();
+        showToast('요청을 삭제했어요.');
+      } catch (err) {
+        showToast('삭제 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
     }
 
     document.addEventListener('DOMContentLoaded', function () {
