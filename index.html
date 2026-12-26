@@ -1133,6 +1133,17 @@
           <div id="mtgGeminiKeyStatus" class="form-hint" style="margin-top:6px;"></div>
         </div>
 
+        <div class="ocr-settings-box" style="margin-bottom:12px;">
+          <div style="font-size:12.5px;font-weight:700;color:var(--pine-deep);margin-bottom:4px;">💌 어머님께 앱 메시지 보내기</div>
+          <div class="form-hint" style="margin:0 0 8px;">보내시면 어머님이 앱을 여실 때 새 메시지 알림창이 떠요.</div>
+          <input id="noticeTitleInput" class="text-input" type="text" style="height:38px;margin-bottom:6px;" placeholder="제목 (예: 어머님~ 오늘 한 번 눌러보셔요 😊)" />
+          <textarea id="noticeBodyInput" class="textarea-input" style="min-height:86px;margin-bottom:6px;" placeholder="어머님께 전할 편안한 안내 문구를 적어주세요."></textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="sendNoticeBtn" class="btn btn-gold btn-sm" type="button" style="flex:1;">📨 앱으로 메시지 보내기</button>
+          </div>
+          <div id="noticeStatusHint" class="form-hint" style="margin-top:6px;"></div>
+        </div>
+
         <button id="lockAppBtn" class="btn btn-danger" type="button" style="width:100%;">🔒 앱 잠그기 (로그아웃)</button>
       </div>
       <div class="modal-footer">
@@ -1204,7 +1215,7 @@
           <div class="messenger-date-chip">오늘의 안내 메시지</div>
           <div class="msg-bubble-row">
             <div class="msg-sender-dot">✦</div>
-            <div class="msg-bubble intro-bubble">
+            <div id="profileNoticeBubble" class="msg-bubble intro-bubble">
               <b>반갑습니다, 어머님!</b><br/>
               아래 순서대로 하나씩 눌러보시면 금방 익히실 수 있어요. 완료한 항목은 동그라미(○)를 눌러 체크해 보세요!
             </div>
@@ -1218,6 +1229,33 @@
           <button id="profileSettingsBtn" class="btn btn-outline btn-sm" type="button">⚙ 설정</button>
           <button id="profileLockBtn" class="btn btn-danger btn-sm" type="button">🔒 잠그기</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INCOMING IN-APP MESSAGE POPUP (warm messenger arrival notification) -->
+  <div id="incomingNoticeModal" class="modal-backdrop" style="z-index:125;">
+    <div class="modal incoming-notice-modal">
+      <div class="incoming-notice-top">
+        <span class="incoming-notice-pill">💌 새 메시지가 도착했어요</span>
+        <button class="modal-close" type="button" data-close="incomingNoticeModal">×</button>
+      </div>
+      <div class="modal-body incoming-notice-body-wrap">
+        <div class="incoming-sender-row">
+          <div class="incoming-sender-avatar">✦</div>
+          <div class="incoming-sender-meta">
+            <div id="incomingNoticeSender" class="incoming-sender-name">한나서기 안내</div>
+            <div id="incomingNoticeDate" class="incoming-sender-date"></div>
+          </div>
+        </div>
+        <div class="incoming-chat-bubble">
+          <div id="incomingNoticeTitle" class="incoming-chat-title serif"></div>
+          <div id="incomingNoticeBody" class="incoming-chat-text"></div>
+        </div>
+      </div>
+      <div class="modal-footer incoming-notice-footer">
+        <button id="incomingNoticeReadBtn" class="btn btn-outline" type="button" style="flex:1;height:46px;font-size:15px;">확인했어요</button>
+        <button id="incomingNoticeOpenTodoBtn" class="btn btn-gold" type="button" style="flex:1.25;height:46px;font-size:15px;">할 일 보기 →</button>
       </div>
     </div>
   </div>

@@ -52,6 +52,7 @@
       dirtyModals: {},
       lastDeleted: null, // { type: 'member'|'meeting'|'plan'|'budget', label, data, attendance }
       kakaoPasteMode: 'attendance', // 'attendance' | 'members'
+      notice: null,
     };
     const attBookSaveTimers = {};
     const PREF_KEYS = {
@@ -59,6 +60,7 @@
       THEME: 'hanna_2027_theme',
       MEETING_DRAFT: 'hanna_2027_meeting_draft',
       TODO_DONE: 'hanna_2027_todo_done',
+      READ_NOTICE_ID: 'hanna_2027_read_notice_id',
     };
 
     function $(id) {
@@ -983,6 +985,7 @@
         state.plans = Array.isArray(data.plans) ? data.plans : [];
         state.budgets = Array.isArray(data.budgets) ? data.budgets : [];
         state.devRequests = Array.isArray(data.devRequests) ? data.devRequests : [];
+        state.notice = data.notice || null;
 
         if (state.meta && state.meta.spreadsheetUrl) {
           const sBtn = $('sheetLinkBtn');
@@ -996,6 +999,7 @@
         }
 
         renderAll();
+        maybeShowIncomingNotice();
       } catch (err) {
         showToast('불러오기 오류: ' + err.message);
       } finally {
@@ -1128,16 +1132,99 @@
       return items;
     }
 
+    function readLastNoticeId() {
+      try { return localStorage.getItem(PREF_KEYS.READ_NOTICE_ID) || ''; } catch (e) { return ''; }
+    }
+
+    function markNoticeRead(noticeId) {
+      if (!noticeId) return;
+      try { localStorage.setItem(PREF_KEYS.READ_NOTICE_ID, String(noticeId)); } catch (e) {}
+      renderProfileTodos();
+    }
+
+    function hasUnreadNotice() {
+      return Boolean(state.notice && state.notice.id && state.notice.id !== readLastNoticeId());
+    }
+
+    function renderIncomingNoticeContent() {
+      const n = state.notice;
+      if (!n) return;
+      if ($('incomingNoticeSender')) $('incomingNoticeSender').textContent = n.sender || '한나서기 안내';
+      if ($('incomingNoticeDate')) $('incomingNoticeDate').textContent = n.sentAt ? formatDateKr(n.sentAt) + ' 도착' : '방금 도착';
+      if ($('incomingNoticeTitle')) $('incomingNoticeTitle').textContent = n.title || '💌 새 메시지가 도착했어요';
+      if ($('incomingNoticeBody')) $('incomingNoticeBody').textContent = n.body || '';
+    }
+
+    function maybeShowIncomingNotice() {
+      if (!hasUnreadNotice()) return;
+      const auth = $('authOverlay');
+      if (auth && auth.style.display !== 'none') return;
+      renderIncomingNoticeContent();
+      setTimeout(function () {
+        if (!document.querySelector('.modal-backdrop.open')) {
+          openModal('incomingNoticeModal');
+        }
+      }, 280);
+    }
+
+    function updateNoticeSettingsBox() {
+      const hint = $('noticeStatusHint');
+      if (!hint) return;
+      const n = state.notice;
+      if (n && n.body) {
+        hint.textContent =
+          '현재 표시 중인 메시지: ' + (n.title || '안내') +
+          (n.sentAt ? ' (' + formatDateKr(n.sentAt) + ')' : '') +
+          (n.isDefault ? ' · 기본 안내' : ' · 직접 발송');
+      } else {
+        hint.textContent = '아직 보낸 메시지가 없어요.';
+      }
+    }
+
+    async function handleSendNotice() {
+      const title = ($('noticeTitleInput').value || '').trim();
+      const body = ($('noticeBodyInput').value || '').trim();
+      if (!body) {
+        showToast('어머님께 전할 메시지 내용을 적어주세요.');
+        $('noticeBodyInput').focus();
+        return;
+      }
+      setLoading(true, '앱으로 메시지를 보내는 중입니다...');
+      try {
+        const saved = await gasCall('saveSecretaryNotice', { title: title, body: body });
+        state.notice = saved;
+        $('noticeTitleInput').value = '';
+        $('noticeBodyInput').value = '';
+        updateNoticeSettingsBox();
+        renderProfileTodos();
+        showSuccessCheck('메시지를 보냈어요!');
+        setTimeout(function () {
+          closeModal('settingsModal');
+          renderIncomingNoticeContent();
+          openModal('incomingNoticeModal');
+        }, 650);
+      } catch (err) {
+        showToast('전송 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
     function renderProfileTodos() {
       const items = buildSecretaryTodoItems();
       const pending = items.filter(function (t) { return !t.done; });
       const doneCount = items.length - pending.length;
+      const unread = hasUnreadNotice();
+
+      const avatarBtn = $('openProfileTodoBtn');
+      if (avatarBtn) avatarBtn.classList.toggle('has-unread', unread);
 
       const badge = $('profileTodoBadge');
       if (badge) {
-        if (pending.length > 0) {
+        const badgeCount = pending.length + (unread ? 1 : 0);
+        if (badgeCount > 0) {
           badge.style.display = 'inline-grid';
-          badge.textContent = pending.length;
+          badge.textContent = badgeCount;
         } else {
           badge.style.display = 'none';
         }
@@ -1146,13 +1233,23 @@
       const stripText = $('homeTodoStripText');
       const stripCount = $('homeTodoStripCount');
       if (stripText && stripCount) {
-        if (pending.length > 0) {
+        if (unread && state.notice) {
+          stripText.textContent = '💌 ' + (state.notice.title || '새 안내 메시지가 도착했어요!');
+          stripCount.textContent = '열어보기 →';
+        } else if (pending.length > 0) {
           stripText.textContent = pending[0].title;
           stripCount.textContent = pending.length + '건 남음 →';
         } else {
           stripText.textContent = '오늘 하실 일을 모두 완료하셨어요! 🎉';
           stripCount.textContent = '완료 보기 →';
         }
+      }
+
+      const noticeBubble = $('profileNoticeBubble');
+      if (noticeBubble && state.notice) {
+        noticeBubble.innerHTML =
+          '<b>' + esc(state.notice.title || '반갑습니다, 어머님!') + '</b><br/>' +
+          '<span style="white-space:pre-line;">' + esc(state.notice.body || '') + '</span>';
       }
 
       const prog = $('profileTodoProgress');
@@ -3856,16 +3953,30 @@
       $('openSettingsBtn').addEventListener('click', function () {
         renderUndoTrashBox();
         updateMeetingAiKeyStatus();
+        updateNoticeSettingsBox();
         openModal('settingsModal');
       });
       $('openProfileTodoBtn').addEventListener('click', function () {
+        if (state.notice && state.notice.id) markNoticeRead(state.notice.id);
         renderProfileTodos();
         openModal('profileTodoModal');
       });
       $('homeTodoStrip').addEventListener('click', function () {
+        if (state.notice && state.notice.id) markNoticeRead(state.notice.id);
         renderProfileTodos();
         openModal('profileTodoModal');
       });
+      $('incomingNoticeReadBtn').addEventListener('click', function () {
+        if (state.notice && state.notice.id) markNoticeRead(state.notice.id);
+        closeModal('incomingNoticeModal');
+      });
+      $('incomingNoticeOpenTodoBtn').addEventListener('click', function () {
+        if (state.notice && state.notice.id) markNoticeRead(state.notice.id);
+        closeModal('incomingNoticeModal');
+        renderProfileTodos();
+        openModal('profileTodoModal');
+      });
+      $('sendNoticeBtn').addEventListener('click', handleSendNotice);
       $('profileFontBtn').addEventListener('click', function () {
         const cur = document.documentElement.getAttribute('data-font') || 'normal';
         const next = cur === 'normal' ? 'large' : cur === 'large' ? 'xlarge' : 'normal';
@@ -3876,6 +3987,7 @@
         closeModal('profileTodoModal', true);
         renderUndoTrashBox();
         updateMeetingAiKeyStatus();
+        updateNoticeSettingsBox();
         openModal('settingsModal');
       });
       $('profileLockBtn').addEventListener('click', function () {

@@ -1,5 +1,5 @@
-/* Service Worker for Hanna Secretary PWA (hanna-pwa-202612261405) */
-const CACHE_NAME = 'hanna-pwa-202612261405';
+/* Service Worker for Hanna Secretary PWA (hanna-pwa-202612261423) */
+const CACHE_NAME = 'hanna-pwa-202612261423';
 const APP_SHELL = [
   './',
   './index.html',
