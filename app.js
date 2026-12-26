@@ -34,8 +34,8 @@
       ocrRawText: '',
       ocrMode: 'add', // 'add' | 'replace'
       ocrSettings: { hasGeminiKey: false, hasDriveService: true },
-      // AI meeting audio draft state
-      meetingAudio: null, // { base64Data, mimeType, name, objectUrl }
+      // AI meeting audio draft state (supports multiple clips/files)
+      meetingAudios: [], // [{ id, base64Data, mimeType, name, byteSize, objectUrl }]
       mediaRecorder: null,
       recordingChunks: [],
       recordingTimerId: null,
@@ -1849,7 +1849,7 @@
       const label = $('mtgRecordLabel');
       const timerEl = $('mtgRecordTimer');
       if (btn) btn.classList.remove('recording');
-      if (label) label.textContent = '음성 녹음 시작';
+      if (label) label.textContent = '① 녹음 추가';
       if (timerEl) timerEl.style.display = 'none';
 
       if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
@@ -1870,28 +1870,72 @@
       });
     }
 
-    function setMeetingAudio(audioObj) {
-      if (state.meetingAudio && state.meetingAudio.objectUrl) {
-        try { URL.revokeObjectURL(state.meetingAudio.objectUrl); } catch (e) {}
-      }
-      state.meetingAudio = audioObj;
-      const box = $('mtgAudioPreviewBox');
-      if (!audioObj) {
-        box.style.display = 'none';
-        $('mtgAudioPlayer').src = '';
-        $('mtgAudioName').textContent = '';
+    function updateAiSourceSummary() {
+      const el = $('mtgAiSourceSummary');
+      if (!el) return;
+      const audCount = state.meetingAudios.length;
+      const photoCount = state.activeMeetingPhotos.length;
+      const hasHint = Boolean(($('mtgAiHintInput') && $('mtgAiHintInput').value.trim()) || $('mtgAgenda').value.trim() || $('mtgContent').value.trim() || $('mtgDecisions').value.trim());
+      el.textContent =
+        '현재 반영 자료: 음성 ' + audCount + '개 · 사진 ' + photoCount + '장 · 메모 ' + (hasHint ? '있음' : '없음');
+    }
+
+    function renderMeetingAudioList() {
+      const wrap = $('mtgAudioListWrap');
+      if (!wrap) return;
+      if (state.meetingAudios.length === 0) {
+        wrap.style.display = 'none';
+        wrap.innerHTML = '';
+        updateAiSourceSummary();
         return;
       }
-      box.style.display = 'block';
-      $('mtgAudioPlayer').src = audioObj.objectUrl;
-      const kb = Math.round((audioObj.byteSize || 0) / 1024);
-      const sizeLabel = kb >= 1024 ? (kb / 1024).toFixed(1) + 'MB' : kb + 'KB';
-      $('mtgAudioName').textContent = (audioObj.name || '녹음 파일') + ' (' + sizeLabel + ')';
+      wrap.style.display = 'flex';
+      wrap.innerHTML = state.meetingAudios.map(function (aud, idx) {
+        const kb = Math.round((aud.byteSize || 0) / 1024);
+        const sizeLabel = kb >= 1024 ? (kb / 1024).toFixed(1) + 'MB' : kb + 'KB';
+        return (
+          '<div class="ai-audio-item">' +
+            '<div class="ai-audio-meta" style="margin-top:0;">' +
+              '<span class="ai-audio-name"><strong>#' + (idx + 1) + '</strong> ' + esc(aud.name || '음성 파일') + ' (' + sizeLabel + ')</span>' +
+              '<button type="button" class="ocr-row-del" data-del-audio="' + esc(aud.id) + '" title="음성 삭제">×</button>' +
+            '</div>' +
+            '<audio controls preload="metadata" src="' + esc(aud.objectUrl) + '"></audio>' +
+          '</div>'
+        );
+      }).join('');
+      updateAiSourceSummary();
+    }
+
+    function getTotalAudioBytes() {
+      return state.meetingAudios.reduce(function (sum, a) { return sum + (a.byteSize || 0); }, 0);
+    }
+
+    function addMeetingAudio(audioObj) {
+      audioObj.id = 'aud_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+      state.meetingAudios.push(audioObj);
+      renderMeetingAudioList();
+    }
+
+    function removeMeetingAudio(audId) {
+      const idx = state.meetingAudios.findIndex(function (a) { return a.id === audId; });
+      if (idx === -1) return;
+      const item = state.meetingAudios[idx];
+      if (item && item.objectUrl) {
+        try { URL.revokeObjectURL(item.objectUrl); } catch (e) {}
+      }
+      state.meetingAudios.splice(idx, 1);
+      renderMeetingAudioList();
     }
 
     function clearMeetingAudio() {
       stopRecordingIfActive_();
-      setMeetingAudio(null);
+      state.meetingAudios.forEach(function (item) {
+        if (item && item.objectUrl) {
+          try { URL.revokeObjectURL(item.objectUrl); } catch (e) {}
+        }
+      });
+      state.meetingAudios = [];
+      renderMeetingAudioList();
     }
 
     async function handleToggleMeetingRecording() {
@@ -1945,21 +1989,21 @@
           showToast('녹음된 내용이 너무 짧습니다.');
           return;
         }
-        if (blob.size > 12 * 1024 * 1024) {
-          showToast('음성 용량이 12MB를 넘었어요. 조금 더 짧게 녹음하거나 나눠 올려 주세요.');
+        if (getTotalAudioBytes() + blob.size > 14 * 1024 * 1024) {
+          showToast('전체 음성 용량이 14MB를 넘었어요. 필요 없는 음성을 지우고 다시 추가해 주세요.');
           return;
         }
         try {
           const b64 = await blobToBase64(blob);
           const url = URL.createObjectURL(blob);
-          setMeetingAudio({
+          addMeetingAudio({
             base64Data: b64,
             mimeType: mimeType,
-            name: '회의 녹음 ' + formatTimer(state.recordingSeconds),
+            name: '회의 녹음 ' + (state.meetingAudios.length + 1) + ' (' + formatTimer(state.recordingSeconds) + ')',
             byteSize: blob.size,
             objectUrl: url,
           });
-          showToast('녹음 완료! 아래 [AI로 회의록 초안 작성하기]를 눌러 주세요.');
+          showToast('녹음 ' + state.meetingAudios.length + '번 추가 완료! 더 녹음하거나 ③ 작성하기를 눌러 주세요.');
         } catch (err) {
           showToast('녹음 처리 오류: ' + err.message);
         }
@@ -1978,24 +2022,35 @@
     }
 
     async function handleMeetingAudioFile(fileList) {
-      const f = fileList && fileList[0];
-      if (!f) return;
-      if (f.size > 12 * 1024 * 1024) {
-        showToast('음성 파일은 12MB 이하로 올려 주세요.');
-        return;
-      }
+      const files = Array.prototype.slice.call(fileList || []);
+      if (!files.length) return;
       setLoading(true, '음성 파일을 준비하는 중입니다...');
+      let added = 0;
       try {
-        const b64 = await blobToBase64(f);
-        const url = URL.createObjectURL(f);
-        setMeetingAudio({
-          base64Data: b64,
-          mimeType: f.type || 'audio/mp4',
-          name: f.name || '첨부 음성',
-          byteSize: f.size,
-          objectUrl: url,
-        });
-        showToast('음성 파일이 첨부되었어요! [AI로 회의록 초안 작성하기]를 눌러 주세요.');
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          if (state.meetingAudios.length >= 6) {
+            showToast('음성 파일은 한 회의록에 최대 6개까지 추가할 수 있어요.');
+            break;
+          }
+          if (getTotalAudioBytes() + f.size > 14 * 1024 * 1024) {
+            showToast('"' + (f.name || '음성') + '" 포함 시 전체 14MB를 넘어 건너뛰었어요.');
+            continue;
+          }
+          const b64 = await blobToBase64(f);
+          const url = URL.createObjectURL(f);
+          addMeetingAudio({
+            base64Data: b64,
+            mimeType: f.type || 'audio/mp4',
+            name: f.name || ('첨부 음성 ' + (state.meetingAudios.length + 1)),
+            byteSize: f.size,
+            objectUrl: url,
+          });
+          added++;
+        }
+        if (added > 0) {
+          showToast('음성 파일 ' + added + '개 추가 완료! ③ 작성하기를 눌러 주세요.');
+        }
       } catch (err) {
         showToast('음성 파일 오류: ' + err.message);
       } finally {
@@ -2006,11 +2061,18 @@
     async function handleGenerateMeetingMinutes() {
       stopRecordingIfActive_();
       const hintText = ($('mtgAiHintInput').value || '').trim();
-      const hasAudio = Boolean(state.meetingAudio && state.meetingAudio.base64Data);
-      const photoIds = state.activeMeetingPhotos.slice(0, 4);
+      const existingDraft = [
+        $('mtgAgenda').value.trim() ? '[안건] ' + $('mtgAgenda').value.trim() : '',
+        $('mtgContent').value.trim() ? '[내용] ' + $('mtgContent').value.trim() : '',
+        $('mtgDecisions').value.trim() ? '[결정사항] ' + $('mtgDecisions').value.trim() : '',
+      ].filter(Boolean).join('\n');
+      const audiosPayload = state.meetingAudios.slice(0, 6).map(function (a) {
+        return { base64Data: a.base64Data, mimeType: a.mimeType, name: a.name };
+      });
+      const photoIds = state.activeMeetingPhotos.slice(0, 6);
 
-      if (!hasAudio && photoIds.length === 0 && !hintText) {
-        showToast('음성 녹음, 음성 파일, 첨부 사진, 또는 추가 메모 중 하나를 먼저 넣어 주세요.');
+      if (audiosPayload.length === 0 && photoIds.length === 0 && !hintText && !existingDraft) {
+        showToast('음성 녹음, 음성 파일, 첨부 사진, 또는 메모 중 하나 이상을 넣어 주세요.');
         return;
       }
 
@@ -2038,16 +2100,19 @@
         }
       });
 
-      setLoading(true, 'AI가 음성과 사진을 분석해 회의록을 작성 중입니다...');
+      setLoading(
+        true,
+        '음성 ' + audiosPayload.length + '개 · 사진 ' + photoIds.length + '장 · 메모를 종합해 회의록 작성 중...'
+      );
       try {
         const res = await gasCall('generateMeetingMinutes', {
-          audioBase64: hasAudio ? state.meetingAudio.base64Data : '',
-          audioMimeType: hasAudio ? state.meetingAudio.mimeType : '',
+          audios: audiosPayload,
           inlinePhotos: inlinePhotos,
           photoFileIds: drivePhotoIds,
           currentTitle: $('mtgTitle').value.trim(),
           currentDate: $('mtgDate').value,
           hintText: hintText,
+          existingDraft: existingDraft,
           memberNames: state.members.map(function (m) { return m.name; }).filter(Boolean),
         });
 
@@ -3214,6 +3279,9 @@
 
     function renderPhotoGrid(gridId, fileIds, category) {
       const grid = $(gridId);
+      if (gridId === 'mtgPhotoGrid' && typeof updateAiSourceSummary === 'function') {
+        updateAiSourceSummary();
+      }
       if (!fileIds || fileIds.length === 0) {
         grid.innerHTML = '';
         return;
@@ -3295,6 +3363,11 @@
         const gotoEl = ev.target.closest('[data-goto]');
         if (gotoEl) {
           switchTab(gotoEl.dataset.goto);
+          return;
+        }
+        const delAudioBtn = ev.target.closest('[data-del-audio]');
+        if (delAudioBtn) {
+          removeMeetingAudio(delAudioBtn.dataset.delAudio);
           return;
         }
         const delPhotoBtn = ev.target.closest('[data-del-photo]');
@@ -3405,11 +3478,15 @@
       $('mtgSaveGeminiKeyBtn').addEventListener('click', handleSaveMtgGeminiKey);
       $('mtgRecordBtn').addEventListener('click', handleToggleMeetingRecording);
 
-      // Meeting draft autosave on typing
+      // Meeting draft autosave & live source summary on typing
       ['mtgDate', 'mtgTitle', 'mtgAgenda', 'mtgContent', 'mtgDecisions'].forEach(function (fid) {
-        $(fid).addEventListener('input', saveMeetingDraftLocal);
+        $(fid).addEventListener('input', function () {
+          saveMeetingDraftLocal();
+          updateAiSourceSummary();
+        });
         $(fid).addEventListener('change', saveMeetingDraftLocal);
       });
+      $('mtgAiHintInput').addEventListener('input', updateAiSourceSummary);
 
       // Mother-in-law friendly UI controls
       $('fontSizeCycleBtn').addEventListener('click', function () {
@@ -3482,7 +3559,6 @@
         handleMeetingAudioFile(e.target.files);
         e.target.value = '';
       });
-      $('mtgAudioClearBtn').addEventListener('click', clearMeetingAudio);
       $('mtgAiGenerateBtn').addEventListener('click', handleGenerateMeetingMinutes);
       $('mtgAiTranscriptToggleBtn').addEventListener('click', function () {
         const box = $('mtgAiTranscriptBox');

@@ -677,39 +677,35 @@
           </div>
         </div>
 
-        <!-- 초간단 3단계 말로 쓰기 (AI 회의록 자동 작성) -->
+        <!-- 초간단 3단계 말로 쓰기 (AI 회의록 자동 작성: 음성 여러 개 + 사진 여러 장 + 메모) -->
         <div class="ai-minutes-card">
           <div class="ai-minutes-head">
             <div>
               <div class="ai-minutes-title">🎤 말로 쓰기 (자동 회의록 정리)</div>
-              <div class="ai-minutes-sub">① 녹음 끝내기 → ② (선택) 사진·음성 추가 → ③ 자동 정리 누르기</div>
+              <div class="ai-minutes-sub">음성 여러 개 · 관련 사진 · 메모를 모두 합쳐 한 번에 정리해요.</div>
             </div>
           </div>
 
           <div class="ai-step-grid">
             <button id="mtgRecordBtn" class="btn btn-danger ai-big-btn" type="button">
-              <span class="rec-dot"></span><span id="mtgRecordLabel">① 녹음 시작</span>
+              <span class="rec-dot"></span><span id="mtgRecordLabel">① 녹음 추가</span>
             </button>
             <label class="btn btn-outline ai-big-btn" style="cursor:pointer;">
-              <span>② 음성 파일</span>
-              <input id="mtgAudioInput" type="file" accept="audio/*" style="display:none;" />
+              <span>② 음성 파일 (여러 개)</span>
+              <input id="mtgAudioInput" type="file" accept="audio/*" multiple style="display:none;" />
             </label>
           </div>
           <div id="mtgRecordTimer" class="rec-timer" style="display:none;margin-top:8px;text-align:center;">00:00</div>
 
-          <div id="mtgAudioPreviewBox" class="ai-audio-preview" style="display:none;">
-            <audio id="mtgAudioPlayer" controls preload="metadata"></audio>
-            <div class="ai-audio-meta">
-              <span id="mtgAudioName" class="ai-audio-name"></span>
-              <button id="mtgAudioClearBtn" class="btn btn-outline btn-sm" type="button">음성 삭제</button>
-            </div>
-          </div>
+          <div id="mtgAudioListWrap" class="ai-audio-list" style="display:none;"></div>
 
-          <input id="mtgAiHintInput" class="text-input" type="text" style="height:40px;margin-top:8px;" placeholder="추가 메모 (선택 · 예: 바자회 준비 위주로 정리)" />
+          <textarea id="mtgAiHintInput" class="textarea-input" style="min-height:68px;margin-top:8px;font-size:13.5px;" placeholder="추가 메모 (선택 · 예: 오늘 바자회 역할 분담, 다음 주 기도회 일정 등을 같이 반영해 줘)"></textarea>
+
+          <div id="mtgAiSourceSummary" class="ai-source-summary">현재 반영 자료: 음성 0개 · 사진 0장 · 메모 없음</div>
 
           <div class="ai-generate-row">
             <button id="mtgAiGenerateBtn" class="btn btn-primary ai-big-btn" type="button" style="flex:1;">
-              ✨ ③ 회의록 자동 정리하기
+              ✨ ③ 음성·사진·메모로 회의록 작성
             </button>
           </div>
 
