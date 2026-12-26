@@ -58,6 +58,7 @@
       FONT: 'hanna_2027_font_size',
       THEME: 'hanna_2027_theme',
       MEETING_DRAFT: 'hanna_2027_meeting_draft',
+      TODO_DONE: 'hanna_2027_todo_done',
     };
 
     function $(id) {
@@ -1010,6 +1011,179 @@
       renderPlans();
       renderBudgets();
       renderDevRequests();
+      renderProfileTodos();
+    }
+
+    /* ==================== Google-style Profile & Messenger Todos ==================== */
+    function readManualTodoDone() {
+      try {
+        const raw = localStorage.getItem(PREF_KEYS.TODO_DONE);
+        const obj = raw ? JSON.parse(raw) : {};
+        return obj && typeof obj === 'object' ? obj : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function writeManualTodoDone(obj) {
+      try { localStorage.setItem(PREF_KEYS.TODO_DONE, JSON.stringify(obj || {})); } catch (e) {}
+    }
+
+    function buildSecretaryTodoItems() {
+      const doneMap = readManualTodoDone();
+      const items = [];
+
+      // 1. 전도회 명단 올리기
+      items.push({
+        id: 'todo_members',
+        title: '① 전도회 명단 올려보기',
+        desc: state.members.length > 0
+          ? '좋아요! 현재 ' + state.members.length + '명이 등록되어 있어요.'
+          : '사진을 찍거나 카톡 글을 붙여넣으면 금방 올라가요.',
+        actionLabel: '명단 열기',
+        actionType: 'tab',
+        actionTarget: 'members',
+        done: Boolean(doneMap.todo_members || state.members.length > 0),
+      });
+
+      // 2. 사업계획 넣기
+      items.push({
+        id: 'todo_plans',
+        title: '② 2027 사업계획 넣기',
+        desc: state.plans.length > 0
+          ? '잘하셨어요! 현재 ' + state.plans.length + '건이 정리되어 있어요.'
+          : '계획표 사진을 올리면 목록과 달력에 자동 정리돼요.',
+        actionLabel: '사업계획 열기',
+        actionType: 'tab',
+        actionTarget: 'plans',
+        done: Boolean(doneMap.todo_plans || state.plans.length > 0),
+      });
+
+      // 3. 첫 회의록 작성 테스트
+      items.push({
+        id: 'todo_meeting',
+        title: '③ 회의록 써보기 (녹음·사진 테스트)',
+        desc: state.meetings.length > 0
+          ? '멋져요! ' + state.meetings.length + '건의 회의록이 저장되어 있어요.'
+          : '① 날짜·출석 → ② 녹음·사진 → ③ 내용·저장 순서대로 눌러보세요.',
+        actionLabel: '회의록 작성',
+        actionType: 'newMeeting',
+        done: Boolean(doneMap.todo_meeting || state.meetings.length > 0),
+      });
+
+      // 4. 미체크 출석이 있는 회의 안내
+      if (state.meetings.length > 0 && state.members.length > 0) {
+        const lookup = buildAttendanceLookup();
+        let missingMeetings = 0;
+        state.meetings.forEach(function (mtg) {
+          const mMap = lookup[mtg.id] || {};
+          const checkedCount = state.members.filter(function (mem) {
+            return mMap[mem.id] === '출석' || mMap[mem.id] === '결석';
+          }).length;
+          if (checkedCount < state.members.length) missingMeetings++;
+        });
+        if (missingMeetings > 0) {
+          items.push({
+            id: 'todo_att_check',
+            title: '④ 출석부 빈칸 확인 (' + missingMeetings + '건)',
+            desc: '출석 체크가 아직 안 끝난 회의가 있어요. 눌러서 채워주세요!',
+            actionLabel: '출석부 열기',
+            actionType: 'tab',
+            actionTarget: 'attendance',
+            done: Boolean(doneMap.todo_att_check),
+          });
+        }
+      }
+
+      // 5. 이번 달 생일 축하 인사
+      const currentMonth = ('0' + (new Date().getMonth() + 1)).slice(-2);
+      const bdays = state.members.filter(function (m) {
+        if (!m.birthDate) return false;
+        const parts = m.birthDate.split('-');
+        return parts.length === 3 && parts[1] === currentMonth;
+      });
+      if (bdays.length > 0) {
+        const bNames = bdays.map(function (m) { return m.name; }).slice(0, 3).join(', ');
+        items.push({
+          id: 'todo_birthday_' + currentMonth,
+          title: '🎂 ' + Number(currentMonth) + '월 생일 축하 인사 보내기',
+          desc: bNames + (bdays.length > 3 ? ' 외 ' + (bdays.length - 3) + '명' : '') + ' 축하 문구를 카톡으로 복사해 보내보세요!',
+          actionLabel: '축하 문구 복사',
+          actionType: 'copyBirthday',
+          done: Boolean(doneMap['todo_birthday_' + currentMonth]),
+        });
+      }
+
+      // 6. 테스트 후 의견 남기기 (자체개발 탭)
+      items.push({
+        id: 'todo_feedback',
+        title: '💡 불편한 점 「자체개발」에 남기기',
+        desc: '글씨 크기나 버튼이 불편하시면 편하게 적어주세요. 바로 고쳐드릴게요!',
+        actionLabel: '자체개발 열기',
+        actionType: 'tab',
+        actionTarget: 'selfdev',
+        done: Boolean(doneMap.todo_feedback || state.devRequests.length > 0),
+      });
+
+      return items;
+    }
+
+    function renderProfileTodos() {
+      const items = buildSecretaryTodoItems();
+      const pending = items.filter(function (t) { return !t.done; });
+      const doneCount = items.length - pending.length;
+
+      const badge = $('profileTodoBadge');
+      if (badge) {
+        if (pending.length > 0) {
+          badge.style.display = 'inline-grid';
+          badge.textContent = pending.length;
+        } else {
+          badge.style.display = 'none';
+        }
+      }
+
+      const stripText = $('homeTodoStripText');
+      const stripCount = $('homeTodoStripCount');
+      if (stripText && stripCount) {
+        if (pending.length > 0) {
+          stripText.textContent = pending[0].title;
+          stripCount.textContent = pending.length + '건 남음 →';
+        } else {
+          stripText.textContent = '오늘 하실 일을 모두 완료하셨어요! 🎉';
+          stripCount.textContent = '완료 보기 →';
+        }
+      }
+
+      const prog = $('profileTodoProgress');
+      if (prog) {
+        prog.textContent = pending.length > 0
+          ? '진행 현황: ' + doneCount + ' / ' + items.length + ' 완료 · ' + pending.length + '건 남음'
+          : '🎉 ' + items.length + ' / ' + items.length + ' 모두 완료하셨어요!';
+      }
+
+      const listEl = $('profileTodoList');
+      if (!listEl) return;
+      listEl.innerHTML = items.map(function (t) {
+        return (
+          '<div class="msg-todo-card' + (t.done ? ' done' : '') + '">' +
+            '<button type="button" class="msg-todo-check" data-todo-toggle="' + esc(t.id) + '" aria-label="완료 체크">' +
+              (t.done ? '✓' : '') +
+            '</button>' +
+            '<div class="msg-todo-body">' +
+              '<div class="msg-todo-title">' + esc(t.title) + '</div>' +
+              '<div class="msg-todo-desc">' + esc(t.desc) + '</div>' +
+              (t.actionLabel
+                ? '<div class="msg-todo-action">' +
+                    '<button type="button" class="btn ' + (t.done ? 'btn-outline' : 'btn-gold') + ' btn-sm" ' +
+                      'data-todo-act="' + esc(t.actionType) + '" data-todo-target="' + esc(t.actionTarget || '') + '">' +
+                      esc(t.actionLabel) + ' →</button>' +
+                  '</div>'
+                : '') +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
     }
 
     /* ==================== Home View ==================== */
@@ -3683,6 +3857,50 @@
         renderUndoTrashBox();
         updateMeetingAiKeyStatus();
         openModal('settingsModal');
+      });
+      $('openProfileTodoBtn').addEventListener('click', function () {
+        renderProfileTodos();
+        openModal('profileTodoModal');
+      });
+      $('homeTodoStrip').addEventListener('click', function () {
+        renderProfileTodos();
+        openModal('profileTodoModal');
+      });
+      $('profileFontBtn').addEventListener('click', function () {
+        const cur = document.documentElement.getAttribute('data-font') || 'normal';
+        const next = cur === 'normal' ? 'large' : cur === 'large' ? 'xlarge' : 'normal';
+        applyFontSize(next);
+        showToast('글씨 크기: ' + FONT_LABELS[next]);
+      });
+      $('profileSettingsBtn').addEventListener('click', function () {
+        closeModal('profileTodoModal', true);
+        renderUndoTrashBox();
+        updateMeetingAiKeyStatus();
+        openModal('settingsModal');
+      });
+      $('profileLockBtn').addEventListener('click', function () {
+        closeModal('profileTodoModal', true);
+        handleLockApp();
+      });
+      $('profileTodoList').addEventListener('click', function (ev) {
+        const toggleBtn = ev.target.closest('[data-todo-toggle]');
+        if (toggleBtn) {
+          const tid = toggleBtn.dataset.todoToggle;
+          const map = readManualTodoDone();
+          map[tid] = !map[tid];
+          writeManualTodoDone(map);
+          renderProfileTodos();
+          return;
+        }
+        const actBtn = ev.target.closest('[data-todo-act]');
+        if (actBtn) {
+          const act = actBtn.dataset.todoAct;
+          const target = actBtn.dataset.todoTarget;
+          closeModal('profileTodoModal', true);
+          if (act === 'tab' && target) switchTab(target);
+          else if (act === 'newMeeting') openMeetingModal(null);
+          else if (act === 'copyBirthday') $('copyAllBirthdayBtn').click();
+        }
       });
       document.querySelectorAll('.font-opt').forEach(function (btn) {
         btn.addEventListener('click', function () { applyFontSize(btn.dataset.font); });

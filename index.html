@@ -145,6 +145,11 @@
         <button id="openSettingsBtn" class="icon-pill" type="button" title="설정 및 도구">
           <span>⚙</span><span class="pill-text">설정</span>
         </button>
+        <!-- Google-style Account Profile Avatar with Live Todo Badge -->
+        <button id="openProfileTodoBtn" class="profile-avatar-btn" type="button" aria-label="서기 프로필 및 오늘 할 일 보기" title="서기 프로필 · 오늘 할 일">
+          <span class="profile-avatar-letter">서</span>
+          <span id="profileTodoBadge" class="profile-todo-badge" style="display:none;">0</span>
+        </button>
       </div>
     </header>
 
@@ -186,6 +191,16 @@
         <p class="verse-text serif">“지극히 높은 곳에서는 하나님께 영광이요 땅에서는 하나님이 기뻐하신 사람들 중에 평화로다”</p>
         <span class="verse-ref">누가복음 2:14</span>
       </div>
+
+      <!-- Friendly Messenger-style Today's Guide Bar -->
+      <button id="homeTodoStrip" class="messenger-strip" type="button">
+        <span class="messenger-strip-avatar">서</span>
+        <span class="messenger-strip-body">
+          <span class="messenger-strip-title">한나서기 할 일 안내</span>
+          <span id="homeTodoStripText" class="messenger-strip-text">오늘 하실 일을 확인해 보세요!</span>
+        </span>
+        <span id="homeTodoStripCount" class="messenger-strip-pill">보기 →</span>
+      </button>
 
       <div class="stats-grid">
         <div class="stat-card" data-goto="members">
@@ -1161,6 +1176,50 @@
   <div id="undoBar" class="undo-bar" style="display:none;">
     <span id="undoBarText">방금 삭제되었습니다.</span>
     <button id="undoBarBtn" class="btn btn-gold btn-sm" type="button">되돌리기</button>
+  </div>
+
+  <!-- GOOGLE-STYLE PROFILE & MESSENGER TODO MODAL -->
+  <div id="profileTodoModal" class="modal-backdrop">
+    <div class="modal profile-todo-modal">
+      <div class="modal-header profile-modal-header">
+        <div class="profile-head-meta">
+          <span class="profile-head-chip">신창제일교회 · 2027</span>
+        </div>
+        <button class="modal-close" type="button" data-close="profileTodoModal">×</button>
+      </div>
+      <div class="modal-body profile-modal-body">
+        <!-- Google Account-like Centered Profile Header -->
+        <div class="profile-hero">
+          <div class="profile-circle-lg">
+            <span>서</span>
+            <span class="profile-online-dot" title="접속 중"></span>
+          </div>
+          <div class="profile-name serif">안녕하세요, 한나서기님!</div>
+          <div class="profile-email">한나여전도회 서기 계정 · 안전 잠금 중</div>
+          <div class="profile-progress-pill" id="profileTodoProgress">오늘 할 일 불러오는 중...</div>
+        </div>
+
+        <!-- Messenger-style Chat Bubbles (오늘 하실 일) -->
+        <div class="messenger-thread">
+          <div class="messenger-date-chip">오늘의 안내 메시지</div>
+          <div class="msg-bubble-row">
+            <div class="msg-sender-dot">✦</div>
+            <div class="msg-bubble intro-bubble">
+              <b>반갑습니다, 어머님!</b><br/>
+              아래 순서대로 하나씩 눌러보시면 금방 익히실 수 있어요. 완료한 항목은 동그라미(○)를 눌러 체크해 보세요!
+            </div>
+          </div>
+          <div id="profileTodoList" class="msg-todo-list"></div>
+        </div>
+
+        <!-- Quick Account Actions (Google-like footer pills) -->
+        <div class="profile-quick-row">
+          <button id="profileFontBtn" class="btn btn-outline btn-sm" type="button">가+ 글씨 크기</button>
+          <button id="profileSettingsBtn" class="btn btn-outline btn-sm" type="button">⚙ 설정</button>
+          <button id="profileLockBtn" class="btn btn-danger btn-sm" type="button">🔒 잠그기</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- WARM KOREAN CONFIRM MODAL (replaces cold browser confirm()) -->

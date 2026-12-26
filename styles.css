@@ -2561,6 +2561,313 @@
     .mobile-nav-btn svg { width: 22px !important; height: 22px !important; }
   }
 
+  /* Google-style Profile Avatar & Messenger Todo Sheet */
+  .profile-avatar-btn {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    border: 2px solid var(--gold-bright);
+    background: linear-gradient(145deg, #FFFDF9 0%, var(--gold-soft) 100%);
+    color: var(--pine-deep);
+    font-family: 'Gowun Batang', serif;
+    font-size: 16px;
+    font-weight: 700;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+    transition: transform 0.12s ease;
+    padding: 0;
+  }
+  .profile-avatar-btn:active { transform: scale(0.94); }
+  .profile-todo-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--berry);
+    color: #FFFFFF;
+    border: 2px solid var(--pine-deep);
+    font-family: 'Noto Sans KR', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-grid;
+    place-items: center;
+    line-height: 1;
+  }
+
+  .messenger-strip {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    text-align: left;
+    background: var(--surface);
+    border: 1.5px solid rgba(184, 146, 74, 0.42);
+    border-radius: 16px;
+    padding: 11px 14px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color 0.14s ease, transform 0.12s ease;
+  }
+  .messenger-strip:active { transform: scale(0.99); }
+  .messenger-strip:hover { border-color: var(--pine); }
+  .messenger-strip-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    background: linear-gradient(145deg, var(--pine-deep), var(--pine));
+    color: var(--gold-bright);
+    border: 1.5px solid var(--gold-bright);
+    font-family: 'Gowun Batang', serif;
+    font-size: 15px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .messenger-strip-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .messenger-strip-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--berry);
+  }
+  .messenger-strip-text {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--pine-deep);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .messenger-strip-pill {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--pine);
+    background: var(--pine-soft);
+    padding: 5px 10px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .profile-todo-modal {
+    max-width: 460px !important;
+    background: #F4EFE6 !important;
+  }
+  .profile-modal-header {
+    background: transparent !important;
+    border-bottom: none !important;
+    padding: 12px 16px 4px !important;
+  }
+  .profile-head-chip {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--pine);
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .profile-modal-body {
+    padding: 4px 16px 18px !important;
+  }
+  .profile-hero {
+    text-align: center;
+    padding: 6px 0 14px;
+  }
+  .profile-circle-lg {
+    position: relative;
+    width: 72px;
+    height: 72px;
+    border-radius: 999px;
+    background: linear-gradient(145deg, var(--pine-deep), var(--pine));
+    color: #FFFFFF;
+    border: 3px solid var(--gold-bright);
+    font-family: 'Gowun Batang', serif;
+    font-size: 30px;
+    font-weight: 700;
+    display: inline-grid;
+    place-items: center;
+    box-shadow: 0 8px 22px rgba(21, 49, 36, 0.22);
+    margin-bottom: 10px;
+  }
+  .profile-online-dot {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    background: #2E9E5B;
+    border: 2.5px solid #F4EFE6;
+  }
+  .profile-name {
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--pine-deep);
+  }
+  .profile-email {
+    font-size: 12.5px;
+    color: var(--text-sub);
+    margin-top: 2px;
+  }
+  .profile-progress-pill {
+    display: inline-block;
+    margin-top: 9px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--pine-deep);
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 4px 12px;
+    border-radius: 999px;
+  }
+
+  .messenger-thread {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 14px 12px;
+    box-shadow: var(--shadow-sm);
+  }
+  .messenger-date-chip {
+    display: inline-block;
+    margin: 0 auto 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--bg-warm);
+    color: var(--text-sub);
+    font-size: 12px;
+    font-weight: 600;
+    display: table;
+  }
+  .msg-bubble-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .msg-sender-dot {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    background: var(--pine-soft);
+    color: var(--pine);
+    border: 1px solid rgba(30, 67, 49, 0.22);
+    font-size: 13px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .msg-bubble {
+    flex: 1;
+    min-width: 0;
+    background: #F6F3EC;
+    border: 1px solid var(--border);
+    border-radius: 4px 16px 16px 16px;
+    padding: 11px 13px;
+    font-size: 13.5px;
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .msg-bubble.intro-bubble {
+    background: linear-gradient(135deg, #FBF6E8 0%, #F4F8F5 100%);
+    border-color: rgba(184, 146, 74, 0.35);
+  }
+  .msg-todo-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .msg-todo-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    padding: 11px 12px;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  .msg-todo-card.done {
+    background: #F5F2EC;
+    border-color: rgba(30, 67, 49, 0.18);
+    opacity: 0.72;
+  }
+  .msg-todo-check {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 2px solid var(--pine);
+    background: var(--surface);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 900;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    margin-top: 2px;
+    padding: 0;
+  }
+  .msg-todo-card.done .msg-todo-check {
+    background: var(--pine);
+    border-color: var(--pine);
+  }
+  .msg-todo-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .msg-todo-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--pine-deep);
+  }
+  .msg-todo-card.done .msg-todo-title {
+    text-decoration: line-through;
+    color: var(--text-sub);
+  }
+  .msg-todo-desc {
+    font-size: 12.5px;
+    color: var(--text-sub);
+    margin-top: 2px;
+  }
+  .msg-todo-action {
+    margin-top: 8px;
+  }
+  .profile-quick-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .profile-quick-row .btn {
+    height: 40px;
+    font-size: 12.5px;
+    padding: 0 8px;
+  }
+  @media (max-width: 768px) {
+    .hero-actions .profile-avatar-btn {
+      width: 36px;
+      height: 36px;
+      font-size: 15px;
+      flex: 0 0 auto;
+    }
+  }
+
   /* Print Styles (fixes mobile clipping & hidden meetingModal overlap) */
   @page {
     size: A4;
