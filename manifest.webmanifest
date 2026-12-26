@@ -1,32 +1,99 @@
 {
+  "id": "./",
   "name": "2027 신창제일교회 한나여전도회 서기 수첩",
-  "short_name": "한나여전도회",
-  "description": "2027 신창제일교회 한나여전도회 서기 기록 수첩 (회의록·명단·출석·사업계획·예산기록)",
+  "short_name": "한나서기",
+  "description": "2027 신창제일교회 한나여전도회 서기 기록 수첩 (회의록·출석부·명단·사업계획·예산기록)",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "portrait-primary",
-  "background_color": "#FBF7F0",
+  "background_color": "#1E4331",
   "theme_color": "#1E4331",
   "lang": "ko",
+  "categories": [
+    "productivity",
+    "lifestyle"
+  ],
   "icons": [
     {
       "src": "./icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "./icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "회의록 작성",
+      "short_name": "회의록",
+      "url": "./index.html?tab=meetings",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "전체 출석부",
+      "short_name": "출석부",
+      "url": "./index.html?tab=attendance",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "전도회 명단",
+      "short_name": "명단",
+      "url": "./index.html?tab=members",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "2027 사업계획",
+      "short_name": "사업계획",
+      "url": "./index.html?tab=plans",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

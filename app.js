@@ -330,8 +330,28 @@
       });
 
       if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
-        navigator.serviceWorker.register('./sw.js').catch(function () {});
+        navigator.serviceWorker.register('./sw.js').then(function (reg) {
+          reg.addEventListener('updatefound', function () {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener('statechange', function () {
+              if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                showToast('새 버전이 준비됐어요! 앱을 다시 열면 최신 화면으로 바뀝니다.');
+              }
+            });
+          });
+        }).catch(function () {});
       }
+
+      // Support long-press app icon shortcuts (?tab=meetings etc.)
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const startTab = params.get('tab');
+        if (['home', 'meetings', 'attendance', 'members', 'plans', 'budgets'].indexOf(startTab) !== -1) {
+          state.currentTab = startTab;
+          switchTab(startTab);
+        }
+      } catch (e) {}
     }
 
     function todayStr() {
