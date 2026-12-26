@@ -132,7 +132,7 @@
         <div class="hero-text">
           <div id="heroEyebrow" class="hero-eyebrow">🎄 2027 · Merry Christmas &amp; Grace</div>
           <h1 class="hero-title serif">신창제일교회 한나여전도회</h1>
-          <p class="hero-sub">서기 기록 수첩 · 회의록 · 출석부 · 명단 · 사업계획 · 예산</p>
+          <p class="hero-sub">회의록 중심 서기 수첩 · 출석부 · 명단 · 사업계획 · 참고 예산</p>
         </div>
       </div>
       <div class="hero-actions">
@@ -205,8 +205,11 @@
       <div class="dashboard-cols">
         <div class="card">
           <div class="card-title">
-            <span class="serif">최근 회의록</span>
-            <button class="btn btn-link" type="button" data-goto="meetings">전체 보기 →</button>
+            <span class="serif">📝 최근 회의록</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn btn-primary btn-sm" type="button" id="homeNewMeetingBtn">+ 작성</button>
+              <button class="btn btn-link" type="button" data-goto="meetings">전체 →</button>
+            </div>
           </div>
           <div id="homeRecentMeetings" class="item-list"></div>
         </div>
@@ -368,7 +371,8 @@
             <button id="planListModeBtn" class="seg-btn active" type="button">목록 보기</button>
             <button id="planCalModeBtn" class="seg-btn" type="button">캘린더 보기</button>
           </div>
-          <button class="btn btn-gold" type="button" id="printPlansBtn">인쇄·PDF</button>
+          <button class="btn btn-gold" type="button" id="openPlanImportBtn">📷 사진으로 추가</button>
+          <button class="btn btn-outline" type="button" id="printPlansBtn">인쇄·PDF</button>
           <button class="btn btn-primary" type="button" id="newPlanBtn">+ 사업계획 추가</button>
         </div>
       </div>
@@ -406,8 +410,8 @@
     <section id="view-budgets" class="view-section">
       <div class="section-head">
         <div>
-          <h2 class="section-title serif"><span class="star-dot">✦</span> 예산기록</h2>
-          <p class="section-sub">자유 메모와 회계님이 전달해 준 결산표 사진을 간편하게 보관합니다.</p>
+          <h2 class="section-title serif"><span class="star-dot">✦</span> 예산기록 (참고용)</h2>
+          <p class="section-sub">회의록에서 나온 예산 내용이 자동 메모되며, 회계님 결산표 사진도 함께 보관합니다.</p>
         </div>
         <div class="head-actions">
           <button class="btn btn-primary" type="button" id="newBudgetBtn">+ 예산 메모 추가</button>
@@ -742,6 +746,11 @@
           </div>
           <div id="mtgPhotoGrid" class="photo-grid"></div>
         </div>
+
+        <label class="ocr-check-label" style="display:flex;background:var(--gold-soft);border:1px solid rgba(184,146,74,0.35);border-radius:10px;padding:10px 12px;margin-top:4px;">
+          <input id="mtgAutoBudgetChk" type="checkbox" checked />
+          <span style="font-weight:600;color:#6B4F1C;">예산·회비·금액 내용이 나오면 <b>예산기록 탭</b>에 자동 메모</span>
+        </label>
       </div>
       <div class="modal-footer">
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -752,6 +761,47 @@
         <div class="modal-footer-right">
           <button class="btn btn-outline" type="button" data-close="meetingModal">닫기</button>
           <button id="saveMeetingBtn" class="btn btn-primary" type="button">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PLAN PHOTO IMPORT MODAL -->
+  <div id="planImportModal" class="modal-backdrop">
+    <div class="modal wide">
+      <div class="modal-header">
+        <h3 class="modal-title serif">📷 사진으로 사업계획 추가</h3>
+        <button class="modal-close" type="button" data-close="planImportModal">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="ocr-dropzone" for="planImportPhotoInput">
+          <input id="planImportPhotoInput" type="file" accept="image/*" multiple style="display:none;" />
+          <div style="font-size:28px;margin-bottom:4px;">📅</div>
+          <div style="font-size:15px;font-weight:700;color:var(--pine-deep);">사업계획표·달력 사진 찍기 / 앨범 선택</div>
+          <div style="font-size:12.5px;color:var(--text-sub);margin-top:3px;">
+            여러 장도 한꺼번에 선택 가능 · 인식 후 내용을 확인·수정해 등록할 수 있어요.
+          </div>
+        </label>
+
+        <div id="planOcrWarningBox" class="ocr-warning" style="display:none;"></div>
+
+        <div id="planOcrResultWrap" style="display:none;">
+          <div class="ocr-result-toolbar">
+            <div id="planOcrSummary" class="att-summary">총 0건 인식 · 0건 선택됨</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button id="planOcrAddBlankBtn" class="btn btn-outline btn-sm" type="button">+ 행 추가</button>
+              <button id="planOcrToggleRawBtn" class="btn btn-outline btn-sm" type="button">원본 텍스트</button>
+            </div>
+          </div>
+          <pre id="planOcrRawBox" class="ocr-raw-box" style="display:none;"></pre>
+          <div id="planOcrRowsList" class="ocr-rows-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="planOcrClearBtn" class="btn btn-outline btn-sm" type="button" style="display:none;">결과 비우기</button>
+        <div class="modal-footer-right">
+          <button class="btn btn-outline" type="button" data-close="planImportModal">닫기</button>
+          <button id="planOcrCommitBtn" class="btn btn-primary" type="button" disabled>사업계획에 일괄 등록</button>
         </div>
       </div>
     </div>

@@ -47,8 +47,11 @@
       var(--bg);
     color: var(--text);
     line-height: 1.55;
-    min-height: 100vh;
-    overflow-x: hidden;
+    min-height: 100%;
+    -webkit-overflow-scrolling: touch;
+  }
+  body {
+    overflow-x: clip;
   }
 
   .serif {
@@ -97,9 +100,6 @@
   }
 
   /* Native app feel & Auth Lock Screen */
-  body {
-    overscroll-behavior-y: contain;
-  }
   .auth-overlay {
     position: fixed;
     inset: 0;
@@ -1233,6 +1233,9 @@
   .modal-body {
     padding: 18px 20px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
     flex: 1;
   }
   .modal-footer {
@@ -2089,7 +2092,8 @@
     .modal, .modal.wide {
       max-width: 100%;
       width: 100%;
-      max-height: 92dvh;
+      max-height: 90dvh;
+      max-height: 90vh;
       border-radius: 22px 22px 0 0;
       border-bottom: none;
       animation: sheetUp 0.22s ease;

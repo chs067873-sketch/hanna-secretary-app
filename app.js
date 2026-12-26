@@ -41,6 +41,9 @@
       recordingTimerId: null,
       recordingSeconds: 0,
       lastAiMentionedIds: [],
+      lastAiBudgetNotes: [],
+      planOcrRows: [],
+      planOcrRawText: '',
       activePrintPayload: null,
       attBookSort: 'asc', // 'asc' | 'desc'
       lastDeleted: null, // { type: 'member'|'meeting'|'plan'|'budget', label, data, attendance }
@@ -850,6 +853,9 @@
     /* ==================== Navigation ==================== */
     function switchTab(tab) {
       state.currentTab = tab;
+      if (!document.querySelector('.modal-backdrop.open')) {
+        document.body.style.overflow = '';
+      }
       document.querySelectorAll('.nav-tab, .mobile-nav-btn').forEach(function (btn) {
         btn.classList.toggle('active', btn.dataset.tab === tab);
       });
@@ -1786,6 +1792,8 @@
       $('mtgAiTranscriptBox').textContent = '';
       $('mtgApplyMentionedBtn').style.display = 'none';
       state.lastAiMentionedIds = [];
+      state.lastAiBudgetNotes = [];
+      if ($('mtgAutoBudgetChk')) $('mtgAutoBudgetChk').checked = true;
 
       renderAttendanceChecklist();
       renderPhotoGrid('mtgPhotoGrid', state.activeMeetingPhotos, 'meeting');
@@ -2047,6 +2055,8 @@
         if (res.agenda) $('mtgAgenda').value = res.agenda;
         if (res.content) $('mtgContent').value = res.content;
         if (res.decisions) $('mtgDecisions').value = res.decisions;
+        state.lastAiBudgetNotes = Array.isArray(res.budgetNotes) ? res.budgetNotes : [];
+        saveMeetingDraftLocal();
 
         // Transcript & mentioned attendees
         const wrap = $('mtgAiTranscriptWrap');
@@ -2400,6 +2410,28 @@
       };
     }
 
+    function extractBudgetMemoFromMeeting(meetingObj) {
+      const lines = [];
+      // 1순위: AI가 음성·사진에서 뽑아준 예산 항목
+      if (Array.isArray(state.lastAiBudgetNotes) && state.lastAiBudgetNotes.length > 0) {
+        state.lastAiBudgetNotes.forEach(function (b) {
+          const t = (b.title || '').trim();
+          const m = (b.memo || '').trim();
+          if (t || m) lines.push('• ' + (t ? t + (m ? ': ' + m : '') : m));
+        });
+      }
+      // 2순위: 회의록 본문에서 예산·금액 관련 문장 자동 추출
+      const budgetKeyword = /(예산|회비|헌금|결산|지출|수입|잔액|비용|금액|후원|찬조|장보기|식비|다과비|버스비|지원금|만원|천원|\d[\d,]*\s*원)/;
+      const combined = [meetingObj.agenda || '', meetingObj.content || '', meetingObj.decisions || ''].join('\n');
+      combined.split(/\r?\n/).forEach(function (rawLine) {
+        const line = rawLine.trim();
+        if (!line || !budgetKeyword.test(line)) return;
+        const already = lines.some(function (l) { return l.indexOf(line) !== -1; });
+        if (!already) lines.push('• ' + line);
+      });
+      return lines.join('\n');
+    }
+
     async function handleSaveMeeting() {
       const draft = getDraftMeetingObject();
       if (!draft.date) { showToast('회의 날짜를 선택해 주세요.'); return; }
@@ -2408,6 +2440,9 @@
       const attList = draft._attList;
       delete draft._attList;
       draft.createdAt = existing ? existing.createdAt : '';
+
+      const autoBudgetEnabled = Boolean($('mtgAutoBudgetChk') && $('mtgAutoBudgetChk').checked);
+      const autoBudgetMemo = autoBudgetEnabled ? extractBudgetMemoFromMeeting(draft) : '';
 
       setLoading(true, '회의록과 출석을 저장하고 있습니다...');
       try {
@@ -2425,10 +2460,40 @@
           state.attendance = state.attendance.concat(res.attendance);
         }
 
+        // 회의록 속 예산 내용이 있으면 [예산기록] 탭에 자동 메모(동일 회의 재저장 시 중복 없이 갱신)
+        let savedAutoBudget = false;
+        if (autoBudgetEnabled && autoBudgetMemo) {
+          try {
+            const budgetTag = '[회의록연동:' + saved.id + ']';
+            const existingBudget = state.budgets.find(function (b) {
+              return (b.memo || '').indexOf(budgetTag) !== -1;
+            });
+            const budgetPayload = {
+              id: existingBudget ? existingBudget.id : '',
+              date: saved.date,
+              title: '[회의록] ' + saved.title + ' 예산 메모',
+              memo: autoBudgetMemo + '\n\n' + budgetTag,
+              photos: existingBudget && Array.isArray(existingBudget.photos) ? existingBudget.photos : [],
+              createdAt: existingBudget ? existingBudget.createdAt : '',
+            };
+            const savedB = await gasCall('saveBudget', budgetPayload);
+            const bIdx = state.budgets.findIndex(function (b) { return b.id === savedB.id; });
+            if (bIdx >= 0) state.budgets[bIdx] = savedB;
+            else state.budgets.push(savedB);
+            state.budgets.sort(function (a, b) {
+              return (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+            });
+            savedAutoBudget = true;
+          } catch (budgetErr) {
+            // 회의록 저장 자체는 성공했으므로 조용히 안내만
+          }
+        }
+
         clearMeetingDraftLocal();
+        state.lastAiBudgetNotes = [];
         closeModal('meetingModal');
         renderAll();
-        showSuccessCheck('회의록 저장 완료!');
+        showSuccessCheck(savedAutoBudget ? '회의록 + 예산 메모 저장 완료!' : '회의록 저장 완료!');
       } catch (err) {
         showToast('저장 오류: ' + err.message);
       } finally {
@@ -2735,6 +2800,146 @@
       }
 
       $('calGrid').innerHTML = html;
+    }
+
+    /* ==================== Plan Photo Import (OCR / AI) ==================== */
+    function openPlanImportModal() {
+      $('planOcrWarningBox').style.display = 'none';
+      $('planOcrRawBox').style.display = 'none';
+      renderPlanOcrPreview();
+      openModal('planImportModal');
+    }
+
+    async function handlePlanImportPhotos(fileList) {
+      const files = Array.prototype.slice.call(fileList || []);
+      if (!files.length) return;
+      $('planOcrWarningBox').style.display = 'none';
+      const warnings = [];
+      const newRows = [];
+      const rawChunks = [];
+
+      setLoading(true, '사진에서 사업계획을 읽어오는 중입니다...');
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          setLoading(true, '사진 ' + (i + 1) + '/' + files.length + '장 인식 중...');
+          const compressed = await compressImageToBase64(f, 1800, 0.86);
+          const res = await gasCall('extractPlansFromPhoto', {
+            mimeType: compressed.mimeType,
+            base64Data: compressed.base64Data,
+            defaultYear: '2027',
+          });
+          if (res && res.warning) warnings.push(res.warning);
+          if (res && res.rawText) rawChunks.push('[' + (f.name || '사진 ' + (i + 1)) + ']\n' + res.rawText);
+          (res && Array.isArray(res.plans) ? res.plans : []).forEach(function (p) {
+            newRows.push({
+              checked: true,
+              yearMonth: p.yearMonth || '2027-01',
+              date: p.date || '',
+              title: p.title || '',
+              description: p.description || '',
+              status: p.status || '예정',
+            });
+          });
+        }
+        state.planOcrRows = state.planOcrRows.concat(newRows);
+        if (rawChunks.length > 0) {
+          state.planOcrRawText = (state.planOcrRawText ? state.planOcrRawText + '\n\n' : '') + rawChunks.join('\n\n');
+        }
+        if (warnings.length > 0) {
+          $('planOcrWarningBox').textContent = warnings.join(' / ');
+          $('planOcrWarningBox').style.display = 'block';
+        }
+        renderPlanOcrPreview();
+        if (newRows.length === 0) {
+          $('planOcrWarningBox').textContent = '자동으로 분리된 사업계획이 없습니다. [원본 텍스트]를 확인하거나 [+ 행 추가]로 입력해 주세요.';
+          $('planOcrWarningBox').style.display = 'block';
+          $('planOcrResultWrap').style.display = 'block';
+          $('planOcrRawBox').style.display = 'block';
+        } else {
+          showToast(newRows.length + '건의 사업계획을 읽어왔어요! 확인 후 등록해 주세요.');
+        }
+      } catch (err) {
+        $('planOcrWarningBox').textContent = err.message;
+        $('planOcrWarningBox').style.display = 'block';
+        showToast('인식 실패: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function updatePlanOcrSummary() {
+      const cnt = state.planOcrRows.filter(function (r) { return r.checked && (r.title || '').trim(); }).length;
+      $('planOcrSummary').textContent = '총 ' + state.planOcrRows.length + '건 인식 · ' + cnt + '건 선택됨';
+      const btn = $('planOcrCommitBtn');
+      btn.disabled = cnt === 0;
+      btn.textContent = cnt > 0 ? '선택한 ' + cnt + '건 사업계획에 등록' : '사업계획에 일괄 등록';
+    }
+
+    function renderPlanOcrPreview() {
+      const hasRows = state.planOcrRows.length > 0 || Boolean(state.planOcrRawText);
+      $('planOcrResultWrap').style.display = hasRows ? 'block' : 'none';
+      $('planOcrClearBtn').style.display = hasRows ? 'inline-flex' : 'none';
+      $('planOcrRawBox').textContent = state.planOcrRawText || '(원본 텍스트 없음)';
+
+      $('planOcrRowsList').innerHTML = state.planOcrRows.map(function (row, idx) {
+        const statusOpts = ['예정', '진행', '완료'].map(function (s) {
+          return '<option value="' + s + '"' + (row.status === s ? ' selected' : '') + '>' + s + '</option>';
+        }).join('');
+        return (
+          '<div class="ocr-row-card' + (!row.checked ? ' unchecked' : '') + '">' +
+            '<div class="ocr-row-head">' +
+              '<label class="ocr-check-label">' +
+                '<input type="checkbox" class="plan-ocr-chk" data-plan-ocr-idx="' + idx + '"' + (row.checked ? ' checked' : '') + ' />' +
+                '<span>' + (idx + 1) + '번 계획</span>' +
+              '</label>' +
+              '<button type="button" class="ocr-row-del" data-plan-ocr-del="' + idx + '" title="삭제">×</button>' +
+            '</div>' +
+            '<div class="ocr-row-fields" style="grid-template-columns:1fr 1fr 1fr;">' +
+              '<input class="text-input plan-ocr-field" data-plan-ocr-idx="' + idx + '" data-plan-ocr-key="yearMonth" type="month" value="' + esc(row.yearMonth) + '" />' +
+              '<input class="text-input plan-ocr-field" data-plan-ocr-idx="' + idx + '" data-plan-ocr-key="date" type="date" value="' + esc(row.date) + '" />' +
+              '<select class="select-input plan-ocr-field" data-plan-ocr-idx="' + idx + '" data-plan-ocr-key="status">' + statusOpts + '</select>' +
+            '</div>' +
+            '<input class="text-input plan-ocr-field" style="height:36px;margin-top:6px;font-size:13px;" data-plan-ocr-idx="' + idx + '" data-plan-ocr-key="title" type="text" placeholder="사업명 *" value="' + esc(row.title) + '" />' +
+            '<input class="text-input plan-ocr-field" style="height:36px;margin-top:6px;font-size:13px;" data-plan-ocr-idx="' + idx + '" data-plan-ocr-key="description" type="text" placeholder="내용 / 장소 / 메모" value="' + esc(row.description) + '" />' +
+          '</div>'
+        );
+      }).join('');
+      updatePlanOcrSummary();
+    }
+
+    async function handleCommitPlanOcr() {
+      const toSave = state.planOcrRows
+        .filter(function (r) { return r.checked && (r.title || '').trim(); })
+        .map(function (r) {
+          return {
+            yearMonth: r.date ? r.date.slice(0, 7) : (r.yearMonth || '2027-01'),
+            date: r.date || '',
+            title: (r.title || '').trim(),
+            description: (r.description || '').trim(),
+            status: r.status || '예정',
+          };
+        });
+      if (toSave.length === 0) { showToast('등록할 사업계획을 선택해 주세요.'); return; }
+      setLoading(true, toSave.length + '건을 사업계획에 등록하고 있습니다...');
+      try {
+        const res = await gasCall('savePlansBulk', toSave);
+        if (res && Array.isArray(res.plans)) state.plans = state.plans.concat(res.plans);
+        state.plans.sort(function (a, b) {
+          const ymCmp = (a.yearMonth || '').localeCompare(b.yearMonth || '');
+          if (ymCmp !== 0) return ymCmp;
+          return (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99');
+        });
+        state.planOcrRows = [];
+        state.planOcrRawText = '';
+        closeModal('planImportModal');
+        renderAll();
+        showSuccessCheck((res && res.count ? res.count : toSave.length) + '건 등록 완료!');
+      } catch (err) {
+        showToast('등록 오류: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
     }
 
     function openPlanModal(planId) {
@@ -3165,6 +3370,7 @@
       });
 
       // Buttons
+      $('homeNewMeetingBtn').addEventListener('click', function () { openMeetingModal(null); });
       $('newMeetingBtn').addEventListener('click', function () { openMeetingModal(null); });
       $('saveMeetingBtn').addEventListener('click', handleSaveMeeting);
       $('deleteMeetingBtn').addEventListener('click', handleDeleteMeeting);
@@ -3390,6 +3596,68 @@
       $('deleteMemberBtn').addEventListener('click', handleDeleteMember);
 
       $('newPlanBtn').addEventListener('click', function () { openPlanModal(null); });
+      $('openPlanImportBtn').addEventListener('click', openPlanImportModal);
+      $('planImportPhotoInput').addEventListener('change', function (e) {
+        handlePlanImportPhotos(e.target.files);
+        e.target.value = '';
+      });
+      $('planOcrAddBlankBtn').addEventListener('click', function () {
+        state.planOcrRows.push({ checked: true, yearMonth: '2027-01', date: '', title: '', description: '', status: '예정' });
+        renderPlanOcrPreview();
+      });
+      $('planOcrToggleRawBtn').addEventListener('click', function () {
+        const box = $('planOcrRawBox');
+        box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      });
+      $('planOcrClearBtn').addEventListener('click', function () {
+        if (!confirm('인식된 사업계획 목록을 비울까요?')) return;
+        state.planOcrRows = [];
+        state.planOcrRawText = '';
+        $('planOcrWarningBox').style.display = 'none';
+        renderPlanOcrPreview();
+      });
+      $('planOcrCommitBtn').addEventListener('click', handleCommitPlanOcr);
+      $('planOcrRowsList').addEventListener('change', function (ev) {
+        const chk = ev.target.closest('.plan-ocr-chk');
+        if (chk) {
+          const i = Number(chk.dataset.planOcrIdx);
+          if (state.planOcrRows[i]) {
+            state.planOcrRows[i].checked = chk.checked;
+            const c = chk.closest('.ocr-row-card');
+            if (c) c.classList.toggle('unchecked', !chk.checked);
+            updatePlanOcrSummary();
+          }
+          return;
+        }
+        const fld = ev.target.closest('.plan-ocr-field');
+        if (fld) {
+          const i = Number(fld.dataset.planOcrIdx);
+          if (state.planOcrRows[i]) {
+            state.planOcrRows[i][fld.dataset.planOcrKey] = fld.value;
+            if (fld.dataset.planOcrKey === 'date' && fld.value) {
+              state.planOcrRows[i].yearMonth = fld.value.slice(0, 7);
+            }
+            updatePlanOcrSummary();
+          }
+        }
+      });
+      $('planOcrRowsList').addEventListener('input', function (ev) {
+        const fld = ev.target.closest('.plan-ocr-field');
+        if (fld && fld.dataset.planOcrKey === 'title') {
+          const i = Number(fld.dataset.planOcrIdx);
+          if (state.planOcrRows[i]) {
+            state.planOcrRows[i].title = fld.value;
+            updatePlanOcrSummary();
+          }
+        }
+      });
+      $('planOcrRowsList').addEventListener('click', function (ev) {
+        const del = ev.target.closest('[data-plan-ocr-del]');
+        if (del) {
+          state.planOcrRows.splice(Number(del.dataset.planOcrDel), 1);
+          renderPlanOcrPreview();
+        }
+      });
       $('savePlanBtn').addEventListener('click', handleSavePlan);
       $('deletePlanBtn').addEventListener('click', handleDeletePlan);
       $('printPlansBtn').addEventListener('click', openPlansPrint);
