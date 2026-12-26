@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>2027 신창제일교회 한나여전도회 서기 기록 수첩</title>
   <meta name="theme-color" content="#1E4331" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -461,11 +461,11 @@
         <textarea id="devRequestInput" class="textarea-input" style="min-height:104px;margin-top:10px;font-size:15px;" placeholder="예: 글씨를 더 크게 하고 싶어요 / 회의록에 생일 축하 버튼이 있으면 좋겠어요 / 화면이 잘 안 눌려요"></textarea>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
-          <button id="devPolishBtn" class="btn btn-outline" type="button" style="flex:1 1 auto;">✨ AI로 코딩 문구 다듬기</button>
-          <button id="devSaveBtn" class="btn btn-primary" type="button" style="flex:1.4 1 auto;">저장 + 바이브코딩 문구 만들기</button>
+          <button id="devPolishBtn" class="btn btn-outline" type="button" style="flex:1 1 auto;">✨ AI로 요청문 다듬기</button>
+          <button id="devSaveBtn" class="btn btn-primary" type="button" style="flex:1.4 1 auto;">요청 저장하기</button>
         </div>
         <div class="form-hint" style="margin-top:6px;">
-          저장된 요청 카드의 <b>「바이브코딩 복사」</b> 버튼을 눌러 AI 채팅창에 그대로 붙여넣으면 바로 기능으로 만들어집니다!
+          저장된 요청 카드의 <b>「수정 요청 복사」</b> 버튼을 눌러 사위분(또는 AI 채팅창)에 보내시면 바로 기능으로 만들어 드려요!
         </div>
       </div>
 
@@ -477,37 +477,66 @@
     </section>
   </div>
 
-  <!-- Mobile Bottom Navigation -->
+  <!-- Mobile Bottom Navigation (5 big, comfortable tabs for 40s-60s!) -->
   <nav class="mobile-nav" aria-label="모바일 하단 메뉴">
     <button class="mobile-nav-btn active" data-tab="home" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>
       <span>홈</span>
     </button>
     <button class="mobile-nav-btn" data-tab="meetings" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
       <span>회의록</span>
     </button>
     <button class="mobile-nav-btn" data-tab="attendance" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>
       <span>출석부</span>
     </button>
     <button class="mobile-nav-btn" data-tab="members" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5"/><path d="M16 7.5a3 3 0 0 1 0 5.8M18.5 13.8c1.9.7 3 2.3 3 4.2"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 19c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5"/><path d="M16 7.5a3 3 0 0 1 0 5.8M18.5 13.8c1.9.7 3 2.3 3 4.2"/></svg>
       <span>명단</span>
     </button>
-    <button class="mobile-nav-btn" data-tab="plans" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h3M13 14h3M8 18h3"/></svg>
-      <span>계획</span>
-    </button>
-    <button class="mobile-nav-btn" data-tab="budgets" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6h16a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1z"/><path d="M3 10h18M15 14h2"/></svg>
-      <span>예산</span>
-    </button>
-    <button class="mobile-nav-btn" data-tab="selfdev" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
-      <span>개발</span>
+    <button class="mobile-nav-btn" id="mobileMoreBtn" data-tab="more" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+      <span>더보기</span>
     </button>
   </nav>
+
+  <!-- MORE MENU SHEET (Mobile) -->
+  <div id="moreMenuModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 class="modal-title serif">더보기 메뉴</h3>
+        <button class="modal-close" type="button" data-close="moreMenuModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="more-menu-grid">
+          <button type="button" class="more-menu-card" data-more-goto="plans">
+            <span class="more-menu-icon">📅</span>
+            <span class="more-menu-label">사업계획</span>
+            <span class="more-menu-desc">목록 · 달력 보기</span>
+          </button>
+          <button type="button" class="more-menu-card" data-more-goto="budgets">
+            <span class="more-menu-icon">💰</span>
+            <span class="more-menu-label">예산기록</span>
+            <span class="more-menu-desc">참고 메모 · 결산 사진</span>
+          </button>
+          <button type="button" class="more-menu-card" data-more-goto="selfdev">
+            <span class="more-menu-icon">💡</span>
+            <span class="more-menu-label">자체개발</span>
+            <span class="more-menu-desc">불편한 점 · 기능 요청</span>
+          </button>
+          <button type="button" class="more-menu-card" id="moreAnnualBtn">
+            <span class="more-menu-icon">📖</span>
+            <span class="more-menu-label">한 해 기록책</span>
+            <span class="more-menu-desc">문서 파일(PDF) 저장</span>
+          </button>
+        </div>
+        <button type="button" class="btn btn-outline" id="moreSettingsBtn" style="width:100%;height:48px;margin-top:12px;font-size:15px;">
+          ⚙ 설정 · 글씨 크기 · 테마
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- MEMBER PHOTO IMPORT MODAL -->
   <div id="memberImportModal" class="modal-backdrop">
@@ -518,8 +547,8 @@
       </div>
       <div class="modal-body">
         <div class="ocr-engine-bar">
-          <span id="ocrEngineBadge" class="badge badge-pine">Google Drive 한국어 OCR (기본 · 무료)</span>
-          <button id="toggleOcrSettingsBtn" class="btn btn-outline btn-sm" type="button">✨ AI 정밀 인식 설정</button>
+          <span id="ocrEngineBadge" class="badge badge-pine">기본 사진 글자 읽기 (무료)</span>
+          <span style="font-size:12.5px;color:var(--text-muted);">손글씨 정밀 읽기는 <b>⚙ 설정</b>에서 켤 수 있어요</span>
         </div>
 
         <!-- 반영 방식: 추가 vs 전체 업데이트 -->
@@ -580,7 +609,7 @@
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button id="ocrUncheckDupBtn" class="btn btn-outline btn-sm" type="button">중복 제외</button>
               <button id="ocrAddBlankRowBtn" class="btn btn-outline btn-sm" type="button">+ 행 추가</button>
-              <button id="ocrToggleRawBtn" class="btn btn-outline btn-sm" type="button">원본 텍스트</button>
+              <button id="ocrToggleRawBtn" class="btn btn-outline btn-sm" type="button">읽어온 글자 보기</button>
             </div>
           </div>
 
@@ -688,131 +717,145 @@
     </div>
   </div>
 
-  <!-- MEETING MODAL -->
+  <!-- MEETING MODAL (3-step clean tabbed layout — zero nested scrolling!) -->
   <div id="meetingModal" class="modal-backdrop">
     <div class="modal wide">
       <div class="modal-header">
         <h3 id="meetingModalTitle" class="modal-title serif">새 회의록 작성</h3>
         <button class="modal-close" type="button" data-close="meetingModal">×</button>
       </div>
+      <div class="mtg-step-tabs" role="tablist">
+        <button type="button" class="mtg-step-tab active" data-mtg-step="1">① 날짜·출석</button>
+        <button type="button" class="mtg-step-tab" data-mtg-step="2">② 녹음·사진</button>
+        <button type="button" class="mtg-step-tab" data-mtg-step="3">③ 내용·저장</button>
+      </div>
       <div class="modal-body">
         <input type="hidden" id="mtgId" />
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label" for="mtgDate">회의 날짜 *</label>
-            <input id="mtgDate" class="text-input" type="date" />
+
+        <!-- STEP 1: 기본정보 & 출석부 -->
+        <div class="mtg-step-panel active" data-mtg-panel="1">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="mtgDate">회의 날짜 *</label>
+              <input id="mtgDate" class="text-input" type="date" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="mtgTitle">회의 제목 *</label>
+              <input id="mtgTitle" class="text-input" type="text" placeholder="예: 1월 월례회" />
+            </div>
           </div>
-          <div class="form-group">
-            <label class="form-label" for="mtgTitle">회의 제목 *</label>
-            <input id="mtgTitle" class="text-input" type="text" placeholder="예: 1월 월례회" />
+
+          <!-- 직관적인 회의록 출석부 칸 -->
+          <div class="att-section-card">
+            <div class="att-section-head">
+              <div class="att-section-title">
+                <span>📋 출석부</span>
+                <span class="att-sync-pill">전체 출석부 연동</span>
+              </div>
+              <button id="goToAttBookBtn" class="btn btn-link" type="button" style="font-weight:700;">전체 출석부 보기 →</button>
+            </div>
+            <div class="att-section-body">
+              <div class="att-toolbar">
+                <div id="attSummary" class="att-summary">출석 0 / 결석 0</div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button class="btn btn-gold btn-sm" type="button" id="openKakaoAttBtn">📋 카톡 붙여넣기</button>
+                  <button class="btn btn-outline btn-sm" type="button" id="attAllPresentBtn">전체 출석</button>
+                  <button class="btn btn-outline btn-sm" type="button" id="attAllAbsentBtn">전체 결석</button>
+                  <button class="btn btn-outline btn-sm" type="button" id="attClearAllBtn">초기화</button>
+                </div>
+              </div>
+              <input id="attMemberSearch" class="text-input" type="search" style="height:40px;margin-bottom:8px;font-size:14px;" placeholder="이름으로 빠르게 찾기... (줄을 눌러 출석 체크)" />
+              <div id="attGrid" class="att-grid"></div>
+            </div>
           </div>
+          <button type="button" class="btn btn-outline" style="width:100%;height:44px;" data-mtg-step="2">다음: ② 녹음·사진 추가 →</button>
         </div>
 
-        <!-- 직관적인 회의록 출석부 칸 -->
-        <div class="att-section-card">
-          <div class="att-section-head">
-            <div class="att-section-title">
-              <span>📋 출석부</span>
-              <span class="att-sync-pill">전체 출석부 연동</span>
-            </div>
-            <button id="goToAttBookBtn" class="btn btn-link" type="button" style="font-weight:700;">전체 출석부 보기 →</button>
-          </div>
-          <div class="att-section-body">
-            <div class="att-toolbar">
-              <div id="attSummary" class="att-summary">출석 0 / 결석 0</div>
-              <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                <button class="btn btn-gold btn-sm" type="button" id="openKakaoAttBtn">📋 카톡 붙여넣기</button>
-                <button class="btn btn-outline btn-sm" type="button" id="attAllPresentBtn">전체 출석</button>
-                <button class="btn btn-outline btn-sm" type="button" id="attAllAbsentBtn">전체 결석</button>
-                <button class="btn btn-outline btn-sm" type="button" id="attClearAllBtn">초기화</button>
+        <!-- STEP 2: 녹음·음성파일·관련사진 & 자동 정리 -->
+        <div class="mtg-step-panel" data-mtg-panel="2">
+          <div class="ai-minutes-card">
+            <div class="ai-minutes-head">
+              <div>
+                <div class="ai-minutes-title">🎤 말로 쓰기 (자동 회의록 정리)</div>
+                <div class="ai-minutes-sub">음성 여러 개 · 관련 사진 · 메모를 합쳐 한 번에 정리해요.</div>
               </div>
             </div>
-            <input id="attMemberSearch" class="text-input" type="search" style="height:38px;margin-bottom:8px;font-size:13.5px;" placeholder="이름으로 빠르게 찾기... (항목을 눌러 출석 체크)" />
-            <div id="attGrid" class="att-grid"></div>
-          </div>
-        </div>
 
-        <!-- 초간단 3단계 말로 쓰기 (AI 회의록 자동 작성: 음성 여러 개 + 사진 여러 장 + 메모) -->
-        <div class="ai-minutes-card">
-          <div class="ai-minutes-head">
-            <div>
-              <div class="ai-minutes-title">🎤 말로 쓰기 (자동 회의록 정리)</div>
-              <div class="ai-minutes-sub">음성 여러 개 · 관련 사진 · 메모를 모두 합쳐 한 번에 정리해요.</div>
+            <div class="ai-step-grid">
+              <button id="mtgRecordBtn" class="btn btn-danger ai-big-btn" type="button">
+                <span class="rec-dot"></span><span id="mtgRecordLabel">① 녹음 추가</span>
+              </button>
+              <label class="btn btn-outline ai-big-btn" style="cursor:pointer;">
+                <span>② 음성 파일</span>
+                <input id="mtgAudioInput" type="file" accept="audio/*" multiple style="display:none;" />
+              </label>
             </div>
+            <div id="mtgRecordTimer" class="rec-timer" style="display:none;margin-top:8px;text-align:center;">00:00</div>
+
+            <div id="mtgAudioListWrap" class="ai-audio-list" style="display:none;"></div>
+
+            <textarea id="mtgAiHintInput" class="textarea-input" style="min-height:76px;margin-top:10px;font-size:14px;" placeholder="추가 메모 (선택 · 예: 오늘 바자회 역할 분담, 다음 주 기도회 일정 등을 같이 반영해 줘)"></textarea>
           </div>
 
-          <div class="ai-step-grid">
-            <button id="mtgRecordBtn" class="btn btn-danger ai-big-btn" type="button">
-              <span class="rec-dot"></span><span id="mtgRecordLabel">① 녹음 추가</span>
-            </button>
-            <label class="btn btn-outline ai-big-btn" style="cursor:pointer;">
-              <span>② 음성 파일 (여러 개)</span>
-              <input id="mtgAudioInput" type="file" accept="audio/*" multiple style="display:none;" />
-            </label>
+          <div class="form-group">
+            <label class="form-label">관련 사진 첨부 (종이 메모 · 화이트보드)</label>
+            <div class="photo-upload-bar">
+              <label class="btn btn-gold" style="cursor:pointer;">
+                <span>📷 사진 추가하기</span>
+                <input id="mtgPhotoInput" type="file" accept="image/*" multiple style="display:none;" />
+              </label>
+              <span class="form-hint" style="margin:0;">내 구글 드라이브에 안전하게 보관됩니다.</span>
+            </div>
+            <div id="mtgPhotoGrid" class="photo-grid"></div>
           </div>
-          <div id="mtgRecordTimer" class="rec-timer" style="display:none;margin-top:8px;text-align:center;">00:00</div>
-
-          <div id="mtgAudioListWrap" class="ai-audio-list" style="display:none;"></div>
-
-          <textarea id="mtgAiHintInput" class="textarea-input" style="min-height:68px;margin-top:8px;font-size:13.5px;" placeholder="추가 메모 (선택 · 예: 오늘 바자회 역할 분담, 다음 주 기도회 일정 등을 같이 반영해 줘)"></textarea>
 
           <div id="mtgAiSourceSummary" class="ai-source-summary">현재 반영 자료: 음성 0개 · 사진 0장 · 메모 없음</div>
-
           <div class="ai-generate-row">
             <button id="mtgAiGenerateBtn" class="btn btn-primary ai-big-btn" type="button" style="flex:1;">
-              ✨ ③ 음성·사진·메모로 회의록 작성
+              ✨ 음성·사진·메모로 회의록 자동 작성
             </button>
           </div>
+          <button type="button" class="btn btn-outline" style="width:100%;height:44px;margin-top:10px;" data-mtg-step="3">다음: ③ 내용 확인·저장 →</button>
+        </div>
 
-          <div id="mtgAiTranscriptWrap" style="display:none;margin-top:10px;">
+        <!-- STEP 3: 회의록 본문 · 예산 자동 메모 · 공유/문서저장/삭제 -->
+        <div class="mtg-step-panel" data-mtg-panel="3">
+          <div id="mtgAiTranscriptWrap" style="display:none;margin-bottom:12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-              <button id="mtgAiTranscriptToggleBtn" class="btn btn-link" type="button">▸ 인식 원문 / 녹취 요약 보기</button>
+              <button id="mtgAiTranscriptToggleBtn" class="btn btn-link" type="button">▸ 읽어온 원문 / 녹취 요약 보기</button>
               <button id="mtgApplyMentionedBtn" class="btn btn-gold btn-sm" type="button" style="display:none;"></button>
             </div>
             <pre id="mtgAiTranscriptBox" class="ocr-raw-box" style="display:none;margin-bottom:0;"></pre>
           </div>
-        </div>
 
-        <div class="form-group">
-          <label class="form-label" for="mtgAgenda">안건</label>
-          <textarea id="mtgAgenda" class="textarea-input" style="min-height:70px;" placeholder="오늘 다룬 안건을 적어주세요"></textarea>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="mtgContent">회의 내용</label>
-          <textarea id="mtgContent" class="textarea-input" style="min-height:110px;" placeholder="논의된 주요 내용을 기록해 주세요"></textarea>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="mtgDecisions">결정사항</label>
-          <textarea id="mtgDecisions" class="textarea-input" style="min-height:80px;" placeholder="결정된 내용 및 다음 일정 등을 적어주세요"></textarea>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label">사진 첨부 (종이 회의록 · 화이트보드)</label>
-          <div class="photo-upload-bar">
-            <label class="btn btn-gold btn-sm" style="cursor:pointer;">
-              <span>📷 사진 추가</span>
-              <input id="mtgPhotoInput" type="file" accept="image/*" multiple style="display:none;" />
-            </label>
-            <span class="form-hint" style="margin:0;">구글 드라이브(회의록사진 폴더)에 비공개로 저장됩니다.</span>
+          <div class="form-group">
+            <label class="form-label" for="mtgAgenda">안건</label>
+            <textarea id="mtgAgenda" class="textarea-input" style="min-height:80px;" placeholder="오늘 다룬 안건을 적어주세요"></textarea>
           </div>
-          <div id="mtgPhotoGrid" class="photo-grid"></div>
-        </div>
+          <div class="form-group">
+            <label class="form-label" for="mtgContent">회의 내용</label>
+            <textarea id="mtgContent" class="textarea-input" style="min-height:130px;" placeholder="논의된 주요 내용을 기록해 주세요"></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="mtgDecisions">결정사항</label>
+            <textarea id="mtgDecisions" class="textarea-input" style="min-height:90px;" placeholder="결정된 내용 및 다음 일정 등을 적어주세요"></textarea>
+          </div>
 
-        <label class="ocr-check-label" style="display:flex;background:var(--gold-soft);border:1px solid rgba(184,146,74,0.35);border-radius:10px;padding:10px 12px;margin-top:4px;">
-          <input id="mtgAutoBudgetChk" type="checkbox" checked />
-          <span style="font-weight:600;color:#6B4F1C;">예산·회비·금액 내용이 나오면 <b>예산기록 탭</b>에 자동 메모</span>
-        </label>
+          <label class="ocr-check-label" style="display:flex;background:var(--gold-soft);border:1px solid rgba(184,146,74,0.35);border-radius:10px;padding:11px 13px;margin-bottom:12px;">
+            <input id="mtgAutoBudgetChk" type="checkbox" checked />
+            <span style="font-weight:600;color:#6B4F1C;">예산·회비·금액 내용이 나오면 <b>예산기록 탭</b>에 자동 메모</span>
+          </label>
+
+          <div class="mtg-secondary-actions">
+            <button id="copyMeetingBtn" class="btn btn-gold" type="button">카톡 복사</button>
+            <button id="printMeetingBtn" class="btn btn-outline" type="button">문서(PDF)·인쇄</button>
+            <button id="deleteMeetingBtn" class="btn btn-danger" type="button" style="display:none;">삭제</button>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button id="deleteMeetingBtn" class="btn btn-danger btn-sm" type="button" style="display:none;">삭제</button>
-          <button id="copyMeetingBtn" class="btn btn-gold btn-sm" type="button">카톡 복사</button>
-          <button id="printMeetingBtn" class="btn btn-outline btn-sm" type="button">인쇄·PDF</button>
-        </div>
-        <div class="modal-footer-right">
-          <button class="btn btn-outline" type="button" data-close="meetingModal">닫기</button>
-          <button id="saveMeetingBtn" class="btn btn-primary" type="button">저장</button>
-        </div>
+        <button class="btn btn-outline" type="button" data-close="meetingModal" style="min-width:86px;height:44px;">닫기</button>
+        <button id="saveMeetingBtn" class="btn btn-primary" type="button" style="flex:1;height:46px;font-size:15.5px;">💾 저장하기</button>
       </div>
     </div>
   </div>
@@ -1067,7 +1110,7 @@
         </div>
 
         <div class="ocr-settings-box" style="margin-bottom:12px;">
-          <div style="font-size:12.5px;font-weight:700;color:var(--pine-deep);margin-bottom:4px;">AI 키 설정 (말로 쓰는 회의록 · 손글씨 명단 공용)</div>
+          <div style="font-size:12.5px;font-weight:700;color:var(--pine-deep);margin-bottom:4px;">관리자용 AI 연결 키 (말로 쓰기 · 손글씨 사진 읽기 공용)</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <input id="mtgGeminiKeyInput" class="text-input" type="password" style="flex:1;min-width:160px;height:38px;" placeholder="AIza... (비우고 저장 시 해제)" />
             <button id="mtgSaveGeminiKeyBtn" class="btn btn-primary btn-sm" type="button">저장</button>
@@ -1118,6 +1161,20 @@
   <div id="undoBar" class="undo-bar" style="display:none;">
     <span id="undoBarText">방금 삭제되었습니다.</span>
     <button id="undoBarBtn" class="btn btn-gold btn-sm" type="button">되돌리기</button>
+  </div>
+
+  <!-- WARM KOREAN CONFIRM MODAL (replaces cold browser confirm()) -->
+  <div id="confirmModal" class="modal-backdrop" style="z-index:130;">
+    <div class="modal confirm-modal">
+      <div class="modal-body" style="padding:26px 22px 18px;text-align:center;">
+        <div id="confirmModalIcon" class="confirm-icon">💬</div>
+        <div id="confirmModalMessage" class="confirm-message serif"></div>
+      </div>
+      <div class="modal-footer" style="justify-content:center;gap:10px;">
+        <button id="confirmCancelBtn" class="btn btn-outline" type="button" style="flex:1;height:46px;font-size:15px;">취소</button>
+        <button id="confirmOkBtn" class="btn btn-primary" type="button" style="flex:1;height:46px;font-size:15px;">네, 진행할게요</button>
+      </div>
+    </div>
   </div>
 
   <!-- TOAST -->

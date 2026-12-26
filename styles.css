@@ -63,7 +63,7 @@
     position: fixed;
     inset: 0;
     pointer-events: none;
-    z-index: 6;
+    z-index: 3;
     overflow: hidden;
     opacity: 0;
     transition: opacity 0.45s ease;
@@ -940,9 +940,6 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    max-height: 360px;
-    overflow-y: auto;
-    padding-right: 2px;
   }
   .ocr-row-card {
     background: var(--surface);
@@ -1298,8 +1295,6 @@
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 8px;
-    max-height: 250px;
-    overflow-y: auto;
   }
   .att-item {
     display: flex;
@@ -2153,7 +2148,7 @@
 
     /* Forms, attendance, photos, OCR */
     .form-row { grid-template-columns: 1fr; gap: 0; }
-    .att-grid { grid-template-columns: 1fr; max-height: 220px; }
+    .att-grid { grid-template-columns: 1fr; }
     .photo-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
     .ocr-dropzone { padding: 18px 12px; }
     .ocr-mode-head { flex-direction: column; align-items: stretch; }
@@ -2450,14 +2445,120 @@
   }
   @media (max-width: 768px) {
     .mobile-nav-btn {
-      font-size: 9.5px;
-      padding: 4px 1px;
-      min-width: 0;
+      font-size: 12px;
+      padding: 5px 4px;
+      gap: 3px;
+      font-weight: 600;
     }
     .mobile-nav-btn svg {
-      width: 18px;
-      height: 18px;
+      width: 22px;
+      height: 22px;
     }
+  }
+
+  /* More Menu Grid, 3-Step Meeting Sheet & Warm Korean Confirm Modal */
+  .more-menu-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  .more-menu-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 18px 12px;
+    border-radius: 16px;
+    border: 1.5px solid var(--border);
+    background: var(--surface-soft);
+    color: var(--pine-deep);
+    font-family: inherit;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease;
+  }
+  .more-menu-card:active {
+    transform: scale(0.97);
+    background: var(--pine-soft);
+    border-color: var(--pine);
+  }
+  .more-menu-icon { font-size: 26px; line-height: 1.1; }
+  .more-menu-label { font-size: 15.5px; font-weight: 700; }
+  .more-menu-desc { font-size: 12px; color: var(--text-sub); }
+
+  .mtg-step-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 8px 14px;
+    background: var(--bg-warm);
+    border-bottom: 1px solid var(--border);
+  }
+  .mtg-step-tab {
+    flex: 1;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-sub);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    padding: 9px 6px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .mtg-step-tab.active {
+    background: var(--surface);
+    color: var(--pine-deep);
+    border-color: var(--border-strong);
+    font-weight: 700;
+    box-shadow: 0 2px 6px rgba(30, 67, 49, 0.10);
+  }
+  .mtg-step-panel { display: none; }
+  .mtg-step-panel.active { display: block; animation: fadeInUp 0.18s ease; }
+
+  .mtg-secondary-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border-strong);
+  }
+  .mtg-secondary-actions .btn {
+    flex: 1 1 auto;
+    height: 42px;
+  }
+
+  .confirm-modal {
+    max-width: 360px !important;
+    border-radius: 22px !important;
+  }
+  .confirm-icon {
+    font-size: 36px;
+    margin-bottom: 8px;
+  }
+  .confirm-message {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--pine-deep);
+    line-height: 1.55;
+    white-space: pre-line;
+  }
+
+  /* Accessibility: keep all readable labels >= 12px on mobile */
+  .hero-eyebrow { font-size: 12px; }
+  .cal-event { font-size: 12px; }
+  .badge { font-size: 12px; }
+  .form-hint { font-size: 12.5px; }
+  .att-mtg-title { font-size: 12px; }
+  .att-role-tag { font-size: 12px; }
+  .att-rate-sub { font-size: 12px; }
+  @media (max-width: 768px) {
+    .hero-eyebrow { font-size: 12px; }
+    .icon-pill { font-size: 12.5px; }
+    .cal-event { font-size: 11px; padding: 2px 3px; }
+    .mobile-nav-btn { font-size: 12px !important; }
+    .mobile-nav-btn svg { width: 22px !important; height: 22px !important; }
   }
 
   /* Print Styles (fixes mobile clipping & hidden meetingModal overlap) */

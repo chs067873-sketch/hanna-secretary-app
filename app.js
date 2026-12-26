@@ -49,6 +49,7 @@
       attBookMemberSort: 'age', // 'age' | 'role' | 'name'
       devRequests: [],
       devCategory: '화면·글씨',
+      dirtyModals: {},
       lastDeleted: null, // { type: 'member'|'meeting'|'plan'|'budget', label, data, attendance }
       kakaoPasteMode: 'attendance', // 'attendance' | 'members'
     };
@@ -317,7 +318,7 @@
     }
 
     async function handleLockApp() {
-      if (!confirm('앱을 잠그고 로그아웃할까요?')) return;
+      if (!(await askConfirm('앱을 잠그고 로그아웃할까요?', { icon: '🔒', okText: '잠그기' }))) return;
       const tok = getSessionToken();
       setSessionToken('');
       try { if (tok) await rawRpc('logout', [], tok); } catch (e) {}
@@ -826,12 +827,73 @@
       else el.classList.add('hidden');
     }
 
+    /* ==================== Warm Korean Confirm Modal ==================== */
+    function askConfirm(message, opts) {
+      const options = opts || {};
+      return new Promise(function (resolve) {
+        const modal = $('confirmModal');
+        const okBtn = $('confirmOkBtn');
+        const cancelBtn = $('confirmCancelBtn');
+        $('confirmModalIcon').textContent = options.icon || (options.danger ? '🗑' : '💬');
+        $('confirmModalMessage').textContent = message || '진행할까요?';
+        okBtn.textContent = options.okText || (options.danger ? '네, 삭제할게요' : '네, 진행할게요');
+        cancelBtn.textContent = options.cancelText || '취소';
+        okBtn.className = 'btn ' + (options.danger ? 'btn-danger' : 'btn-primary');
+        okBtn.style.cssText = 'flex:1;height:46px;font-size:15px;';
+        cancelBtn.style.cssText = 'flex:1;height:46px;font-size:15px;';
+
+        function cleanup(result) {
+          okBtn.removeEventListener('click', onOk);
+          cancelBtn.removeEventListener('click', onCancel);
+          modal.classList.remove('open');
+          if (!document.querySelector('.modal-backdrop.open')) {
+            document.body.style.overflow = '';
+          }
+          resolve(result);
+        }
+        function onOk() { cleanup(true); }
+        function onCancel() { cleanup(false); }
+        okBtn.addEventListener('click', onOk);
+        cancelBtn.addEventListener('click', onCancel);
+        modal.classList.add('open');
+        document.body.style.overflow = 'hidden';
+      });
+    }
+
+    function markModalDirty(modalId, isDirty) {
+      state.dirtyModals[modalId] = Boolean(isDirty);
+    }
+
+    function switchMeetingStep(stepNum) {
+      const step = String(stepNum || '1');
+      document.querySelectorAll('.mtg-step-tab').forEach(function (t) {
+        t.classList.toggle('active', t.dataset.mtgStep === step);
+      });
+      document.querySelectorAll('.mtg-step-panel').forEach(function (p) {
+        p.classList.toggle('active', p.dataset.mtgPanel === step);
+      });
+      const body = document.querySelector('#meetingModal .modal-body');
+      if (body) body.scrollTop = 0;
+    }
+
     function openModal(id) {
+      state.dirtyModals[id] = false;
       $(id).classList.add('open');
       document.body.style.overflow = 'hidden';
     }
 
-    function closeModal(id) {
+    async function closeModal(id, force) {
+      const guarded = ['meetingModal', 'memberModal', 'planModal', 'budgetModal'];
+      if (!force && guarded.indexOf(id) !== -1 && state.dirtyModals[id]) {
+        const leave = await askConfirm('저장하지 않은 내용이 있어요.\n이대로 닫을까요?', {
+          icon: '⚠️',
+          okText: '저장 안 하고 닫기',
+          cancelText: '계속 쓰기',
+          danger: true,
+        });
+        if (!leave) return;
+      }
+      state.dirtyModals[id] = false;
       if (id === 'meetingModal') {
         stopRecordingIfActive_();
       }
@@ -886,8 +948,13 @@
       if (!document.querySelector('.modal-backdrop.open')) {
         document.body.style.overflow = '';
       }
-      document.querySelectorAll('.nav-tab, .mobile-nav-btn').forEach(function (btn) {
+      const inMore = tab === 'plans' || tab === 'budgets' || tab === 'selfdev';
+      document.querySelectorAll('.nav-tab').forEach(function (btn) {
         btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      document.querySelectorAll('.mobile-nav-btn').forEach(function (btn) {
+        if (btn.dataset.tab === 'more') btn.classList.toggle('active', inMore);
+        else btn.classList.toggle('active', btn.dataset.tab === tab);
       });
       document.querySelectorAll('.view-section').forEach(function (sec) {
         sec.classList.toggle('active', sec.id === 'view-' + tab);
@@ -1164,7 +1231,7 @@
     async function handleRestoreSnapshot() {
       const snap = getActiveSnapshot();
       if (!snap) return;
-      if (!confirm(formatDateKr(snap.effectiveDate) + ' 기준 명단(' + (snap.members ? snap.members.length : 0) + '명)으로 현재 명단을 복원할까요?\n(복원 시점도 새 이력으로 저장되며 기존 출석 기록은 유지됩니다.)')) return;
+      if (!(await askConfirm(formatDateKr(snap.effectiveDate) + ' 기준 명단(' + (snap.members ? snap.members.length : 0) + '명)으로 현재 명단을 복원할까요?\n(기존 출석 기록은 그대로 유지됩니다.)', { icon: '📅', okText: '복원하기' }))) return;
       setLoading(true, '명단을 복원하고 있습니다...');
       try {
         const t = todayStr();
@@ -1195,7 +1262,7 @@
     async function handleDeleteSnapshot() {
       const snap = getActiveSnapshot();
       if (!snap) return;
-      if (!confirm('이 날짜의 저장 이력(' + formatDateKr(snap.effectiveDate) + ' · ' + (snap.title || '') + ')을 삭제할까요?\n(현재 명단에는 영향을 주지 않습니다.)')) return;
+      if (!(await askConfirm('이 날짜의 저장 이력(' + formatDateKr(snap.effectiveDate) + ' · ' + (snap.title || '') + ')을 삭제할까요?\n(현재 명단은 바뀌지 않습니다.)', { danger: true }))) return;
       setLoading(true, '이력을 삭제하고 있습니다...');
       try {
         await gasCall('deleteMemberSnapshot', snap.id);
@@ -1291,7 +1358,7 @@
         const idx = state.members.findIndex(function (x) { return x.id === saved.id; });
         if (idx >= 0) state.members[idx] = saved;
         else state.members.push(saved);
-        closeModal('memberModal');
+        closeModal('memberModal', true);
         renderAll();
         showSuccessCheck('저장되었습니다!');
       } catch (err) {
@@ -1305,13 +1372,13 @@
       const id = $('memId').value;
       if (!id) return;
       const backup = state.members.find(function (x) { return x.id === id; });
-      if (!confirm('이 회원을 명단에서 삭제할까요? (방금 삭제한 항목은 되돌릴 수 있어요)')) return;
+      if (!(await askConfirm('이 회원을 명단에서 삭제할까요?\n(방금 삭제한 항목은 되돌릴 수 있어요)', { danger: true }))) return;
       setLoading(true, '삭제하는 중입니다...');
       try {
         await gasCall('deleteMember', id);
         state.members = state.members.filter(function (x) { return x.id !== id; });
         state.attendance = state.attendance.filter(function (a) { return a.memberId !== id; });
-        closeModal('memberModal');
+        closeModal('memberModal', true);
         renderAll();
         if (backup) recordDeletedItem({ type: 'member', label: backup.name, data: backup });
       } catch (err) {
@@ -1357,19 +1424,16 @@
 
     function updateOcrEngineUI() {
       const badge = $('ocrEngineBadge');
-      const keyStatus = $('geminiKeyStatus');
+      if (!badge) return;
       if (state.ocrSettings.hasGeminiKey) {
         badge.className = 'badge badge-gold';
-        badge.textContent = '✨ Gemini AI 정밀 인식 사용 중';
-        keyStatus.textContent = '현재 Gemini API 키가 저장되어 있습니다. (변경하려면 새 키 입력, 해제하려면 비우고 저장)';
+        badge.textContent = '✨ 손글씨 정밀 읽기 사용 중';
       } else if (state.ocrSettings.hasDriveService) {
         badge.className = 'badge badge-pine';
-        badge.textContent = 'Google Drive 한국어 OCR (기본 · 무료)';
-        keyStatus.textContent = '현재 기본 Google Drive OCR을 사용 중입니다. (별도 키 없음)';
+        badge.textContent = '기본 사진 글자 읽기 (무료)';
       } else {
         badge.className = 'badge badge-berry';
-        badge.textContent = 'Drive API(v3) 또는 Gemini 키 설정 필요';
-        keyStatus.textContent = 'Apps Script 편집기 [서비스 +]에서 Drive API v3를 추가하거나 Gemini API 키를 입력해 주세요.';
+        badge.textContent = '사진 읽기 설정이 필요해요';
       }
     }
 
@@ -1465,7 +1529,6 @@
     async function openMemberImportModal() {
       $('ocrWarningBox').style.display = 'none';
       $('ocrRawBox').style.display = 'none';
-      $('ocrSettingsBox').style.display = 'none';
       const t = todayStr();
       if (!$('ocrEffectiveDate').value) $('ocrEffectiveDate').value = t;
       if (!$('ocrSnapshotTitle').value) {
@@ -1684,7 +1747,7 @@
           diff.kept +
           ' / 제외 ' +
           diff.removedMembers.length;
-        if (!confirm(warnMsg)) return;
+        if (!(await askConfirm(warnMsg, { icon: '📋', okText: '업데이트하기' }))) return;
 
         setLoading(true, '날짜별 명단으로 전체 업데이트 중입니다...');
         try {
@@ -1783,7 +1846,7 @@
       }).join('');
     }
 
-    function openMeetingModal(meetingId) {
+    async function openMeetingModal(meetingId) {
       const m = meetingId ? state.meetings.find(function (x) { return x.id === meetingId; }) : null;
       $('meetingModalTitle').textContent = m ? '회의록 · 출석 수정' : '새 회의록 작성';
       $('mtgId').value = m ? m.id : '';
@@ -1803,15 +1866,22 @@
       } else {
         // 작성 중이던 임시저장 회의록 복구 여부 확인
         const savedDraft = readMeetingDraftLocal();
-        if (savedDraft && confirm('작성 중이던 회의록 임시본이 있어요. 이어서 쓰시겠어요?\n(취소를 누르면 새로 작성합니다)')) {
-          $('mtgDate').value = savedDraft.date || todayStr();
-          $('mtgTitle').value = savedDraft.title || '';
-          $('mtgAgenda').value = savedDraft.agenda || '';
-          $('mtgContent').value = savedDraft.content || '';
-          $('mtgDecisions').value = savedDraft.decisions || '';
-          state.activeAttendanceMap = savedDraft.attendanceMap || {};
-        } else {
-          clearMeetingDraftLocal();
+        if (savedDraft) {
+          const keep = await askConfirm('작성 중이던 회의록 임시본이 있어요.\n이어서 쓰시겠어요?', {
+            icon: '📝',
+            okText: '이어서 쓰기',
+            cancelText: '새로 쓰기',
+          });
+          if (keep) {
+            $('mtgDate').value = savedDraft.date || todayStr();
+            $('mtgTitle').value = savedDraft.title || '';
+            $('mtgAgenda').value = savedDraft.agenda || '';
+            $('mtgContent').value = savedDraft.content || '';
+            $('mtgDecisions').value = savedDraft.decisions || '';
+            state.activeAttendanceMap = savedDraft.attendanceMap || {};
+          } else {
+            clearMeetingDraftLocal();
+          }
         }
       }
 
@@ -1829,6 +1899,7 @@
 
       renderAttendanceChecklist();
       renderPhotoGrid('mtgPhotoGrid', state.activeMeetingPhotos, 'meeting');
+      switchMeetingStep(m ? '3' : '1');
       openModal('meetingModal');
 
       gasCall('getOcrSettings').then(function (settings) {
@@ -2181,7 +2252,8 @@
           }
         }
 
-        showToast('AI 회의록 초안을 채웠어요! 내용 확인 후 [저장]을 눌러 주세요.');
+        showSuccessCheck('회의록 자동 작성 완료!');
+        switchMeetingStep('3');
       } catch (err) {
         showToast('AI 작성 실패: ' + err.message);
       } finally {
@@ -2589,7 +2661,7 @@
 
         clearMeetingDraftLocal();
         state.lastAiBudgetNotes = [];
-        closeModal('meetingModal');
+        closeModal('meetingModal', true);
         renderAll();
         showSuccessCheck(savedAutoBudget ? '회의록 + 예산 메모 저장 완료!' : '회의록 저장 완료!');
       } catch (err) {
@@ -2604,13 +2676,13 @@
       if (!id) return;
       const backupMtg = state.meetings.find(function (x) { return x.id === id; });
       const backupAtt = state.attendance.filter(function (a) { return a.meetingId === id; });
-      if (!confirm('이 회의록과 출석 기록을 삭제할까요? (방금 삭제한 항목은 되돌릴 수 있어요)')) return;
+      if (!(await askConfirm('이 회의록과 출석 기록을 삭제할까요?\n(방금 삭제한 항목은 되돌릴 수 있어요)', { danger: true }))) return;
       setLoading(true, '회의록을 삭제하고 있습니다...');
       try {
         await gasCall('deleteMeeting', id);
         state.meetings = state.meetings.filter(function (x) { return x.id !== id; });
         state.attendance = state.attendance.filter(function (a) { return a.meetingId !== id; });
-        closeModal('meetingModal');
+        closeModal('meetingModal', true);
         renderAll();
         if (backupMtg) recordDeletedItem({ type: 'meeting', label: backupMtg.title, data: backupMtg, attendance: backupAtt });
       } catch (err) {
@@ -3081,7 +3153,7 @@
           if (ymCmp !== 0) return ymCmp;
           return (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99');
         });
-        closeModal('planModal');
+        closeModal('planModal', true);
         renderAll();
         showSuccessCheck('저장되었습니다!');
       } catch (err) {
@@ -3095,12 +3167,12 @@
       const id = $('plnId').value;
       if (!id) return;
       const backup = state.plans.find(function (x) { return x.id === id; });
-      if (!confirm('이 사업계획을 삭제할까요? (방금 삭제한 항목은 되돌릴 수 있어요)')) return;
+      if (!(await askConfirm('이 사업계획을 삭제할까요?\n(방금 삭제한 항목은 되돌릴 수 있어요)', { danger: true }))) return;
       setLoading(true, '삭제하는 중입니다...');
       try {
         await gasCall('deletePlan', id);
         state.plans = state.plans.filter(function (x) { return x.id !== id; });
-        closeModal('planModal');
+        closeModal('planModal', true);
         renderAll();
         if (backup) recordDeletedItem({ type: 'plan', label: backup.title, data: backup });
       } catch (err) {
@@ -3213,7 +3285,7 @@
         state.budgets.sort(function (a, b) {
           return (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
         });
-        closeModal('budgetModal');
+        closeModal('budgetModal', true);
         renderAll();
         showSuccessCheck('저장되었습니다!');
       } catch (err) {
@@ -3227,12 +3299,12 @@
       const id = $('bdgId').value;
       if (!id) return;
       const backup = state.budgets.find(function (x) { return x.id === id; });
-      if (!confirm('이 예산 메모를 삭제할까요? (방금 삭제한 항목은 되돌릴 수 있어요)')) return;
+      if (!(await askConfirm('이 예산 메모를 삭제할까요?\n(방금 삭제한 항목은 되돌릴 수 있어요)', { danger: true }))) return;
       setLoading(true, '삭제하는 중입니다...');
       try {
         await gasCall('deleteBudget', id);
         state.budgets = state.budgets.filter(function (x) { return x.id !== id; });
-        closeModal('budgetModal');
+        closeModal('budgetModal', true);
         renderAll();
         if (backup) recordDeletedItem({ type: 'budget', label: backup.title, data: backup });
       } catch (err) {
@@ -3352,7 +3424,7 @@
     }
 
     async function handleRemovePhoto(fileId, category) {
-      if (!confirm('이 사진을 삭제할까요? (구글 드라이브 휴지통으로 이동됩니다)')) return;
+      if (!(await askConfirm('이 사진을 삭제할까요?', { danger: true }))) return;
       const list = category === 'budget' ? state.activeBudgetPhotos : state.activeMeetingPhotos;
       const idx = list.indexOf(fileId);
       if (idx >= 0) list.splice(idx, 1);
@@ -3382,7 +3454,51 @@
       // Tabs
       document.querySelectorAll('.nav-tab, .mobile-nav-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
+          if (btn.dataset.tab === 'more') {
+            openModal('moreMenuModal');
+            return;
+          }
           switchTab(btn.dataset.tab);
+        });
+      });
+
+      // Mobile More menu actions
+      document.querySelectorAll('[data-more-goto]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          closeModal('moreMenuModal', true);
+          switchTab(btn.dataset.moreGoto);
+        });
+      });
+      $('moreAnnualBtn').addEventListener('click', function () {
+        closeModal('moreMenuModal', true);
+        openAnnualReportPreview();
+      });
+      $('moreSettingsBtn').addEventListener('click', function () {
+        closeModal('moreMenuModal', true);
+        renderUndoTrashBox();
+        updateMeetingAiKeyStatus();
+        openModal('settingsModal');
+      });
+
+      // 3-step Meeting Modal tab navigation
+      document.querySelectorAll('[data-mtg-step]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          switchMeetingStep(btn.dataset.mtgStep);
+        });
+      });
+
+      // Mark editable modals dirty when user types/changes fields
+      ['meetingModal', 'memberModal', 'planModal', 'budgetModal'].forEach(function (mid) {
+        const el = $(mid);
+        if (!el) return;
+        el.addEventListener('input', function (ev) {
+          if (ev.target && ev.target.id === 'attMemberSearch') return;
+          if (ev.target && ev.target.id === 'mtgAiHintInput') return;
+          markModalDirty(mid, true);
+        });
+        el.addEventListener('change', function (ev) {
+          if (ev.target && ev.target.type === 'file') return;
+          markModalDirty(mid, true);
         });
       });
 
@@ -3660,11 +3776,6 @@
       $('openMemberImportBtn').addEventListener('click', openMemberImportModal);
       $('ocrModeAddBtn').addEventListener('click', function () { setOcrMode('add'); });
       $('ocrModeReplaceBtn').addEventListener('click', function () { setOcrMode('replace'); });
-      $('toggleOcrSettingsBtn').addEventListener('click', function () {
-        const box = $('ocrSettingsBox');
-        box.style.display = box.style.display === 'none' ? 'block' : 'none';
-      });
-      $('saveGeminiKeyBtn').addEventListener('click', handleSaveGeminiKey);
       $('memberImportPhotoInput').addEventListener('change', function (e) {
         handleMemberImportPhotos(e.target.files);
         e.target.value = '';
@@ -3689,8 +3800,8 @@
         const box = $('ocrRawBox');
         box.style.display = box.style.display === 'none' ? 'block' : 'none';
       });
-      $('ocrClearBtn').addEventListener('click', function () {
-        if (!confirm('인식된 목록을 비울까요?')) return;
+      $('ocrClearBtn').addEventListener('click', async function () {
+        if (!(await askConfirm('인식된 명단 목록을 비울까요?', { danger: true, okText: '비우기' }))) return;
         state.ocrRows = [];
         state.ocrRawText = '';
         $('ocrWarningBox').style.display = 'none';
@@ -3753,8 +3864,8 @@
         const box = $('planOcrRawBox');
         box.style.display = box.style.display === 'none' ? 'block' : 'none';
       });
-      $('planOcrClearBtn').addEventListener('click', function () {
-        if (!confirm('인식된 사업계획 목록을 비울까요?')) return;
+      $('planOcrClearBtn').addEventListener('click', async function () {
+        if (!(await askConfirm('인식된 사업계획 목록을 비울까요?', { danger: true, okText: '비우기' }))) return;
         state.planOcrRows = [];
         state.planOcrRawText = '';
         $('planOcrWarningBox').style.display = 'none';
@@ -4011,7 +4122,7 @@
             '</div>' +
             '<div class="dev-prompt-box">' + esc(promptPreview) + '</div>' +
             '<div class="record-actions">' +
-              '<button type="button" class="btn btn-gold btn-sm" data-dev-copy="' + esc(r.id) + '">📋 바이브코딩 복사</button>' +
+              '<button type="button" class="btn btn-gold btn-sm" data-dev-copy="' + esc(r.id) + '">📋 수정 요청 복사</button>' +
               '<button type="button" class="btn btn-danger btn-sm" data-dev-del="' + esc(r.id) + '">삭제</button>' +
             '</div>' +
           '</div>'
@@ -4119,7 +4230,7 @@
     }
 
     async function handleDeleteDevRequest(reqId) {
-      if (!confirm('이 요청을 삭제할까요?')) return;
+      if (!(await askConfirm('이 요청을 삭제할까요?', { danger: true }))) return;
       setLoading(true, '삭제하는 중입니다...');
       try {
         await gasCall('deleteDevRequest', reqId);
