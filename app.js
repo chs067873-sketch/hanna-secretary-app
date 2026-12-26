@@ -66,6 +66,8 @@
         .replace(/'/g, '&#39;');
     }
 
+    const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxFnudk38wRe_n4puxHJYIVgNDZYOf8h1mCj0oRPGmU6oiVcLrMEd4E-1XIN2tbAFlA/exec';
+
     const STORAGE_KEYS = {
       API_URL: 'hanna_2027_api_url',
       TOKEN: 'hanna_2027_session_token',
@@ -78,7 +80,11 @@
     }
 
     function getApiUrl() {
-      try { return localStorage.getItem(STORAGE_KEYS.API_URL) || ''; } catch (e) { return ''; }
+      try {
+        return localStorage.getItem(STORAGE_KEYS.API_URL) || DEFAULT_API_URL || '';
+      } catch (e) {
+        return DEFAULT_API_URL || '';
+      }
     }
 
     function setApiUrl(url) {
@@ -175,6 +181,10 @@
       });
     }
 
+    function isInAppBrowser() {
+      return /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent || '');
+    }
+
     function showAuthScreen(mode, errMsg) {
       const overlay = $('authOverlay');
       const sub = $('authSubtitle');
@@ -192,7 +202,9 @@
         $('authNewPassInput').value = '';
         $('authNewPassConfirm').value = '';
       } else {
-        sub.textContent = '안전한 보관을 위해 비밀번호로 잠겨 있습니다.';
+        sub.textContent = isInAppBrowser()
+          ? '카톡 안에서는 아이콘 설치가 안 돼요. ⋮ 메뉴 → 「다른 브라우저로 열기」 후 설치해 주세요!'
+          : '안전한 보관을 위해 비밀번호로 잠겨 있습니다.';
         $('authLoginPassInput').value = '';
       }
 
