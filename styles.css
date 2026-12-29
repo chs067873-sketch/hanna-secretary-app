@@ -958,6 +958,52 @@
   .ocr-row-card.dup-partial {
     border-color: rgba(184, 146, 74, 0.65);
   }
+  .ocr-row-card.low-conf {
+    border-color: #D08A28;
+    background: #FFF9EE;
+  }
+  .ocr-conf-note {
+    margin-top: 6px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    background: rgba(208, 138, 40, 0.14);
+    color: #824D06;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .sync-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: -4px 2px 12px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-sub);
+  }
+  .sync-status-bar.offline {
+    background: #FFF4E2;
+    border-color: rgba(208, 138, 40, 0.55);
+    color: #7E4B06;
+    font-weight: 600;
+  }
+  .sync-status-bar.syncing {
+    color: var(--pine);
+  }
+  .sync-refresh-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--pine-deep);
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 3px 10px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
   .ocr-row-head {
     display: flex;
     align-items: center;

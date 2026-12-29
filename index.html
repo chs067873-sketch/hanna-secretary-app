@@ -202,6 +202,12 @@
         <span id="homeTodoStripCount" class="messenger-strip-pill">보기 →</span>
       </button>
 
+      <!-- Calm Sync / Offline Indicator Bar -->
+      <div id="homeSyncBar" class="sync-status-bar">
+        <span id="homeSyncStatusText">연결 준비 중...</span>
+        <button id="homeRefreshBtn" class="sync-refresh-btn" type="button">↻ 새로고침</button>
+      </div>
+
       <div class="stats-grid">
         <div class="stat-card" data-goto="members">
           <div class="stat-label">등록 회원</div>
@@ -1110,8 +1116,10 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label">2027 한 해 기록책</label>
-          <button id="settingsAnnualReportBtn" class="btn btn-gold" type="button" style="width:100%;">📖 2027 한 해 기록책 PDF 만들기</button>
+          <label class="form-label">2027 한 해 기록책 · 안전 백업</label>
+          <button id="settingsAnnualReportBtn" class="btn btn-gold" type="button" style="width:100%;margin-bottom:8px;">📖 2027 한 해 기록책 PDF 만들기</button>
+          <button id="settingsBackupBtn" class="btn btn-outline" type="button" style="width:100%;">💾 전체 기록 구글 드라이브에 백업하기</button>
+          <div id="backupStatusHint" class="form-hint" style="margin-top:6px;">명단·회의록·출석·사업계획·예산을 날짜별 파일로 안전하게 보관해요.</div>
         </div>
 
         <div class="settings-divider"></div>

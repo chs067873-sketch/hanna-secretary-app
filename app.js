@@ -61,6 +61,7 @@
       MEETING_DRAFT: 'hanna_2027_meeting_draft',
       TODO_DONE: 'hanna_2027_todo_done',
       READ_NOTICE_ID: 'hanna_2027_read_notice_id',
+      DATA_CACHE: 'hanna_2027_data_cache',
     };
 
     function $(id) {
@@ -158,11 +159,26 @@
           return;
         }
 
+        const LONG_ACTIONS = {
+          generateMeetingMinutes: true,
+          extractMembersFromPhoto: true,
+          extractPlansFromPhoto: true,
+          exportDocumentPdf: true,
+          polishDevPrompt: true,
+          backupAllDataToDrive: true,
+        };
+        const timeoutMs = LONG_ACTIONS[action] ? 95000 : 28000;
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timerId = controller
+          ? setTimeout(function () { controller.abort(); }, timeoutMs)
+          : null;
+
         fetch(apiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({ action: action, args: args || [], token: token || '' }),
           redirect: 'follow',
+          signal: controller ? controller.signal : undefined,
         })
           .then(function (r) { return r.json(); })
           .then(function (resp) {
@@ -175,7 +191,18 @@
             resolve(resp.result);
           })
           .catch(function (fetchErr) {
-            reject(new Error('서버 연결을 확인해 주세요. (' + (fetchErr.message || fetchErr) + ')'));
+            if (fetchErr && fetchErr.name === 'AbortError') {
+              const tErr = new Error('응답이 지연되고 있어요. 인터넷 상태를 확인 후 다시 눌러주세요.');
+              tErr.code = 'TIMEOUT';
+              reject(tErr);
+              return;
+            }
+            const netErr = new Error('서버 연결을 확인해 주세요. (' + (fetchErr.message || fetchErr) + ')');
+            netErr.code = 'NETWORK';
+            reject(netErr);
+          })
+          .finally(function () {
+            if (timerId) clearTimeout(timerId);
           });
       });
     }
@@ -185,6 +212,7 @@
       return rawRpc(fnName, args, getSessionToken()).catch(function (err) {
         if (err && (err.code === 'AUTH_REQUIRED' || err.code === 'AUTH_NOT_SET')) {
           setSessionToken('');
+          try { localStorage.removeItem(PREF_KEYS.DATA_CACHE); } catch (e) {}
           showAuthScreen(err.code === 'AUTH_NOT_SET' ? 'setup' : 'login', err.message);
         }
         throw err;
@@ -257,6 +285,15 @@
         hideAuthScreen();
         await loadAllData();
       } catch (err) {
+        const cached = readDataCache_();
+        if (cached && cached.data && getSessionToken()) {
+          hideAuthScreen();
+          applyAppDataSnapshot_(cached.data);
+          updateSyncStatusUI_('offline', cached.savedAt);
+          maybeShowIncomingNotice();
+          showToast('인터넷이 약해 저장된 기록을 먼저 보여드려요.');
+          return;
+        }
         if (!isGasEnv()) {
           showAuthScreen('api', err.message || '연결을 확인해 주세요.');
         } else {
@@ -324,6 +361,7 @@
       if (!(await askConfirm('앱을 잠그고 로그아웃할까요?', { icon: '🔒', okText: '잠그기' }))) return;
       const tok = getSessionToken();
       setSessionToken('');
+      try { localStorage.removeItem(PREF_KEYS.DATA_CACHE); } catch (e) {}
       try { if (tok) await rawRpc('logout', [], tok); } catch (e) {}
       showAuthScreen('login', '');
     }
@@ -966,42 +1004,135 @@
       renderAll();
     }
 
-    /* ==================== Initial Load ==================== */
-    async function loadAllData() {
-      setLoading(true, '기록 수첩을 불러오는 중입니다...');
+    /* ==================== Initial Load & Offline Cache ==================== */
+    function saveDataCache_(data) {
       try {
-        const data = await gasCall('getAppData');
-        state.meta = data.meta || null;
-        state.members = Array.isArray(data.members) ? data.members : [];
-        state.memberSnapshots = Array.isArray(data.memberSnapshots) ? data.memberSnapshots : [];
-        if (
-          state.selectedSnapshotId !== 'CURRENT' &&
-          !state.memberSnapshots.some(function (s) { return s.id === state.selectedSnapshotId; })
-        ) {
-          state.selectedSnapshotId = 'CURRENT';
-        }
-        state.meetings = Array.isArray(data.meetings) ? data.meetings : [];
-        state.attendance = Array.isArray(data.attendance) ? data.attendance : [];
-        state.plans = Array.isArray(data.plans) ? data.plans : [];
-        state.budgets = Array.isArray(data.budgets) ? data.budgets : [];
-        state.devRequests = Array.isArray(data.devRequests) ? data.devRequests : [];
-        state.notice = data.notice || null;
+        localStorage.setItem(
+          PREF_KEYS.DATA_CACHE,
+          JSON.stringify({ savedAt: new Date().toISOString(), data: data })
+        );
+      } catch (e) {}
+    }
 
-        if (state.meta && state.meta.spreadsheetUrl) {
-          const sBtn = $('sheetLinkBtn');
-          sBtn.href = state.meta.spreadsheetUrl;
-          sBtn.style.display = 'inline-flex';
-        }
-        if (state.meta && state.meta.driveRootUrl) {
-          const dBtn = $('driveLinkBtn');
-          dBtn.href = state.meta.driveRootUrl;
-          dBtn.style.display = 'inline-flex';
-        }
+    function readDataCache_() {
+      try {
+        const raw = localStorage.getItem(PREF_KEYS.DATA_CACHE);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && parsed.data ? parsed : null;
+      } catch (e) {
+        return null;
+      }
+    }
 
-        renderAll();
-        maybeShowIncomingNotice();
+    function formatTimeHm_(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
+
+    function updateSyncStatusUI_(mode, isoTs) {
+      const bar = $('homeSyncBar');
+      const txt = $('homeSyncStatusText');
+      if (!bar || !txt) return;
+      bar.classList.remove('offline', 'syncing');
+      const hm = formatTimeHm_(isoTs);
+      if (mode === 'offline') {
+        bar.classList.add('offline');
+        txt.textContent = '⚠ 오프라인 보기 중' + (hm ? ' · ' + hm + ' 저장본' : '');
+      } else if (mode === 'syncing') {
+        bar.classList.add('syncing');
+        txt.textContent = '최신 기록 확인 중...';
+      } else {
+        txt.textContent = '✓ 최신 기록 연결됨' + (hm ? ' (' + hm + ')' : '');
+      }
+    }
+
+    function applyAppDataSnapshot_(data) {
+      state.meta = data.meta || null;
+      state.members = Array.isArray(data.members) ? data.members : [];
+      state.memberSnapshots = Array.isArray(data.memberSnapshots) ? data.memberSnapshots : [];
+      if (
+        state.selectedSnapshotId !== 'CURRENT' &&
+        !state.memberSnapshots.some(function (s) { return s.id === state.selectedSnapshotId; })
+      ) {
+        state.selectedSnapshotId = 'CURRENT';
+      }
+      state.meetings = Array.isArray(data.meetings) ? data.meetings : [];
+      state.attendance = Array.isArray(data.attendance) ? data.attendance : [];
+      state.plans = Array.isArray(data.plans) ? data.plans : [];
+      state.budgets = Array.isArray(data.budgets) ? data.budgets : [];
+      state.devRequests = Array.isArray(data.devRequests) ? data.devRequests : [];
+      state.notice = data.notice || null;
+
+      if (state.meta && state.meta.spreadsheetUrl) {
+        const sBtn = $('sheetLinkBtn');
+        sBtn.href = state.meta.spreadsheetUrl;
+        sBtn.style.display = 'inline-flex';
+      }
+      if (state.meta && state.meta.driveRootUrl) {
+        const dBtn = $('driveLinkBtn');
+        dBtn.href = state.meta.driveRootUrl;
+        dBtn.style.display = 'inline-flex';
+      }
+
+      renderAll();
+    }
+
+    async function loadAllData(forceToast) {
+      const cached = readDataCache_();
+      const hasCached = Boolean(cached && cached.data);
+      if (hasCached) {
+        applyAppDataSnapshot_(cached.data);
+        updateSyncStatusUI_('syncing', cached.savedAt);
+      } else {
+        setLoading(true, '기록 수첩을 불러오는 중입니다...');
+      }
+
+      let lastErr = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const data = await gasCall('getAppData');
+          saveDataCache_(data);
+          applyAppDataSnapshot_(data);
+          updateSyncStatusUI_('synced', new Date().toISOString());
+          maybeShowIncomingNotice();
+          if (forceToast) showToast('최신 기록으로 새로고침했어요!');
+          setLoading(false);
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (err && (err.code === 'AUTH_REQUIRED' || err.code === 'AUTH_NOT_SET')) break;
+          if (attempt === 0) {
+            await new Promise(function (res) { setTimeout(res, 700); });
+          }
+        }
+      }
+
+      setLoading(false);
+      if (hasCached && lastErr && lastErr.code !== 'AUTH_REQUIRED' && lastErr.code !== 'AUTH_NOT_SET') {
+        updateSyncStatusUI_('offline', cached.savedAt);
+        showToast('연결이 약해 저장된 기록을 보여드리고 있어요.');
+      } else if (lastErr) {
+        updateSyncStatusUI_('offline', hasCached ? cached.savedAt : '');
+        showToast('불러오기 오류: ' + lastErr.message);
+      }
+    }
+
+    async function handleBackupToDrive() {
+      setLoading(true, '구글 드라이브에 안전 백업 중입니다...');
+      try {
+        const res = await gasCall('backupAllDataToDrive');
+        if ($('backupStatusHint')) {
+          $('backupStatusHint').textContent =
+            '최근 백업: ' + (res.fileName || '완료') +
+            ' (회원 ' + (res.counts ? res.counts.members : 0) +
+            '명 · 회의 ' + (res.counts ? res.counts.meetings : 0) + '건)';
+        }
+        showSuccessCheck('드라이브 백업 완료!');
       } catch (err) {
-        showToast('불러오기 오류: ' + err.message);
+        showToast('백업 오류: ' + err.message);
       } finally {
         setLoading(false);
       }
@@ -1816,22 +1947,6 @@
       }
     }
 
-    async function handleSaveGeminiKey() {
-      const key = $('geminiApiKeyInput').value.trim();
-      setLoading(true, 'AI 인식 설정을 저장하고 있습니다...');
-      try {
-        const res = await gasCall('saveGeminiApiKey', key);
-        state.ocrSettings.hasGeminiKey = Boolean(res && res.hasGeminiKey);
-        $('geminiApiKeyInput').value = '';
-        updateOcrEngineUI();
-        showToast(res.hasGeminiKey ? 'Gemini AI 정밀 인식을 켰어요!' : '기본 Google Drive OCR로 전환했어요.');
-      } catch (err) {
-        showToast('설정 저장 오류: ' + err.message);
-      } finally {
-        setLoading(false);
-      }
-    }
-
     async function handleMemberImportPhotos(fileList) {
       const files = Array.prototype.slice.call(fileList || []);
       if (!files.length) return;
@@ -1864,6 +1979,8 @@
               phone: m.phone || '',
               birthDate: m.birthDate || '',
               note: m.note || '',
+              lowConfidence: Boolean(m.lowConfidence),
+              uncertainNote: m.uncertainNote || '',
             });
           });
         }
@@ -1923,7 +2040,11 @@
         const cardCls =
           'ocr-row-card' +
           (!row.checked ? ' unchecked' : '') +
+          (row.lowConfidence ? ' low-conf' : '') +
           (showDupWarn && dup === 'exact' ? ' dup-exact' : showDupWarn && dup === 'partial' ? ' dup-partial' : '');
+        const confBadge = row.lowConfidence
+          ? '<span class="badge badge-gold">⚠ 확인 필요</span>'
+          : '';
         const dupBadge =
           state.ocrMode === 'replace'
             ? (dup === 'exact'
@@ -1946,6 +2067,7 @@
               '<label class="ocr-check-label">' +
                 '<input type="checkbox" class="ocr-chk" data-ocr-idx="' + idx + '"' + (row.checked ? ' checked' : '') + ' />' +
                 '<span>' + (idx + 1) + '번 회원</span>' +
+                confBadge +
                 dupBadge +
               '</label>' +
               '<button type="button" class="ocr-row-del" data-ocr-del="' + idx + '" title="행 삭제">×</button>' +
@@ -1956,6 +2078,9 @@
               '<input class="text-input ocr-field" data-ocr-idx="' + idx + '" data-ocr-key="phone" type="tel" placeholder="010-0000-0000" value="' + esc(row.phone) + '" />' +
               '<input class="text-input ocr-field" data-ocr-idx="' + idx + '" data-ocr-key="birthDate" type="text" placeholder="생년(1972) 또는 1972-03-15" value="' + esc(row.birthDate) + '" />' +
             '</div>' +
+            (row.lowConfidence
+              ? '<div class="ocr-conf-note">⚠ ' + esc(row.uncertainNote || '글씨가 조금 흐려요. 이름과 번호를 한 번 더 확인해 주세요.') + '</div>'
+              : '') +
           '</div>'
         );
       }).join('');
@@ -2488,6 +2613,9 @@
           hintText: hintText,
           existingDraft: existingDraft,
           memberNames: state.members.map(function (m) { return m.name; }).filter(Boolean),
+          memberDirectory: state.members.map(function (m) {
+            return { name: m.name || '', role: m.role || '', note: m.note || '' };
+          }).filter(function (m) { return Boolean(m.name); }),
         });
 
         if (res.title && !$('mtgTitle').value.trim()) $('mtgTitle').value = res.title;
@@ -3977,6 +4105,15 @@
         openModal('profileTodoModal');
       });
       $('sendNoticeBtn').addEventListener('click', handleSendNotice);
+      $('settingsBackupBtn').addEventListener('click', handleBackupToDrive);
+      $('homeRefreshBtn').addEventListener('click', function () { loadAllData(true); });
+      window.addEventListener('online', function () {
+        if (getSessionToken()) loadAllData(false);
+      });
+      window.addEventListener('offline', function () {
+        const cached = readDataCache_();
+        updateSyncStatusUI_('offline', cached ? cached.savedAt : '');
+      });
       $('profileFontBtn').addEventListener('click', function () {
         const cur = document.documentElement.getAttribute('data-font') || 'normal';
         const next = cur === 'normal' ? 'large' : cur === 'large' ? 'xlarge' : 'normal';
